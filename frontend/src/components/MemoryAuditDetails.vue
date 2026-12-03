@@ -1,204 +1,233 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ServerMemoryMetrics } from '@/composables/useMemoryTelemetry'
-import { formatMB, type ClientMemorySnapshot } from '@/utils/memory'
+import { bytesToMB, formatNumber, type ClientMemorySnapshot } from '@/utils/memory'
 
-defineProps<{
+const props = defineProps<{
   server: ServerMemoryMetrics | null
   client: ClientMemorySnapshot
   ecoMode: boolean
   pollIntervalMs: number
 }>()
 
+type Layer = 'Serveur' | 'Build' | 'Navigateur'
+
 interface Technique {
-  layer: 'Backend' | 'Frontend' | 'Build'
+  layer: Layer
   name: string
   impact: string
 }
 
 const techniques: readonly Technique[] = [
   {
-    layer: 'Backend',
-    name: 'Image Docker scratch + binaire Go statique',
-    impact: 'Empreinte conteneur bridée à 64 Mo, zéro OS superflu ni runtime interprété.',
+    layer: 'Serveur',
+    name: 'Image Docker scratch et binaire Go statique',
+    impact: 'Conteneur bridé à 64 Mo, sans système ni runtime interprété',
   },
   {
-    layer: 'Backend',
-    name: 'GOMEMLIMIT=48MiB & GOGC=50',
-    impact: 'Le ramasse-miettes Go libère plus tôt pour garder le tas serveur sous quelques Mo.',
+    layer: 'Serveur',
+    name: 'GOMEMLIMIT=48MiB et GOGC=50',
+    impact: 'Le ramasse-miettes libère plus tôt et garde le tas sous quelques Mo',
   },
   {
-    layer: 'Backend',
-    name: 'Assets pré-compressés .gz (go:embed)',
-    impact: 'Compression faite au build : zéro buffer gzip alloué en RAM par requête utilisateur.',
+    layer: 'Serveur',
+    name: 'Assets pré-compressés en .gz dans le binaire',
+    impact: 'Compression faite au build, aucun buffer gzip alloué par requête',
   },
   {
-    layer: 'Backend',
-    name: 'Cache HTTP immuable sur /assets/*',
-    impact: 'Évite les re-téléchargements et le re-parsing mémoire répétés côté client.',
+    layer: 'Serveur',
+    name: 'Cache HTTP immuable sur /assets',
+    impact: 'Le navigateur ne retélécharge ni ne réanalyse les fichiers déjà vus',
   },
   {
     layer: 'Build',
-    name: 'Zéro dépendance UI/graphique + DevTools exclus en prod',
-    impact: 'Bundle minimal (es2022, sans sourcemaps), graphiques en SVG pur sans Canvas lourd.',
+    name: 'Aucune dépendance UI ni graphique, DevTools exclus en prod',
+    impact: 'Bundle es2022 sans sourcemaps, graphiques en SVG',
   },
   {
-    layer: 'Frontend',
-    name: 'Code-splitting à la demande (defineAsyncComponent)',
-    impact: 'Ce panneau d’audit n’est téléchargé et chargé en RAM que lorsqu’il est ouvert.',
+    layer: 'Navigateur',
+    name: 'Chargement à la demande (defineAsyncComponent)',
+    impact: 'Ce panneau n’est téléchargé et chargé en mémoire qu’à son ouverture',
   },
   {
-    layer: 'Frontend',
-    name: 'Réactivité légère (shallowRef) & RingBuffer borné',
-    impact: 'Pas de Proxy profond sur la télémétrie et historique plafonné à 24 échantillons.',
+    layer: 'Navigateur',
+    name: 'Réactivité légère (shallowRef) et historique borné',
+    impact: 'Pas de proxy profond sur la télémétrie, 24 mesures au plus',
   },
   {
-    layer: 'Frontend',
-    name: 'Polling Page Visibility + AbortController + Mode Ailes Légères',
-    impact: 'Pause automatique en arrière-plan, zéro fuite au démontage et coupure des effets GPU.',
+    layer: 'Navigateur',
+    name: 'Mesures en pause quand l’onglet est masqué',
+    impact: 'Page Visibility et AbortController, aucune fuite au démontage',
   },
 ]
+
+const groups = computed(() => {
+  const order: Layer[] = ['Serveur', 'Build', 'Navigateur']
+  return order.map((layer) => ({ layer, items: techniques.filter((t) => t.layer === layer) }))
+})
+
+const runtime = computed(() => {
+  const s = props.server
+  const c = props.client
+  return [
+    { k: 'Tas Go actif', v: s ? formatNumber(bytesToMB(s.allocBytes), 2) : null, unit: 'Mo' },
+    { k: 'Tas Go réservé', v: s ? formatNumber(bytesToMB(s.heapInuseBytes), 2) : null, unit: 'Mo' },
+    { k: 'Plafond Go (GOMEMLIMIT)', v: s ? formatNumber(bytesToMB(s.memLimitBytes)) : null, unit: 'Mo' },
+    { k: 'Objets sur le tas', v: s ? formatNumber(s.heapObjects) : null, unit: '' },
+    { k: 'Cycles du ramasse-miettes', v: s ? formatNumber(s.numGC) : null, unit: '' },
+    { k: 'Goroutines', v: s ? formatNumber(s.goroutines) : null, unit: '' },
+    { k: 'Assets pré-compressés', v: s ? (s.precompressedAssets ? 'Oui' : 'Non, mode dev') : null, unit: '' },
+    { k: 'Intervalle de mesure', v: formatNumber(props.pollIntervalMs / 1000), unit: 's' },
+    { k: 'RAM de l’appareil', v: c.deviceMemoryGB ? formatNumber(c.deviceMemoryGB) : 'Non exposée', unit: c.deviceMemoryGB ? 'Go' : '' },
+  ]
+})
 </script>
 
 <template>
-  <section class="audit" aria-label="Audit technique mémoire">
-    <div class="audit-grid" v-if="server">
-      <div class="kv">
-        <span class="k">Heap Go actif</span>
-        <span class="v">{{ formatMB(server.allocBytes, 2) }}</span>
+  <section class="audit" aria-labelledby="audit-title">
+    <h2 id="audit-title">Audit mémoire</h2>
+
+    <div class="cols">
+      <div>
+        <h3>Runtime</h3>
+        <dl class="table">
+          <div v-for="r in runtime" :key="r.k" class="tr">
+            <dt>{{ r.k }}</dt>
+            <dd>
+              <template v-if="r.v !== null">{{ r.v }}<span v-if="r.unit" class="unit">{{ r.unit }}</span></template>
+              <span v-else class="none">—</span>
+            </dd>
+          </div>
+        </dl>
       </div>
-      <div class="kv">
-        <span class="k">Heap Go réservé</span>
-        <span class="v">{{ formatMB(server.heapInuseBytes, 2) }}</span>
-      </div>
-      <div class="kv">
-        <span class="k">Plafond Go (GOMEMLIMIT)</span>
-        <span class="v">{{ formatMB(server.memLimitBytes, 0) }}</span>
-      </div>
-      <div class="kv">
-        <span class="k">Objets Heap / Cycles GC</span>
-        <span class="v">{{ server.heapObjects.toLocaleString('fr-FR') }} · {{ server.numGC }} GC</span>
-      </div>
-      <div class="kv">
-        <span class="k">Goroutines</span>
-        <span class="v">{{ server.goroutines }}</span>
-      </div>
-      <div class="kv">
-        <span class="k">Pré-compression .gz</span>
-        <span class="v">{{ server.precompressedAssets ? 'Active (prod)' : 'Mode dev Vite' }}</span>
-      </div>
-      <div class="kv">
-        <span class="k">Polling télémétrie</span>
-        <span class="v">{{ pollIntervalMs / 1000 }} s ({{ ecoMode ? 'Ailes Légères' : 'Standard' }})</span>
-      </div>
-      <div class="kv">
-        <span class="k">RAM appareil / DOM</span>
-        <span class="v">
-          {{ client.deviceMemoryGB ? `${client.deviceMemoryGB} Go` : 'n/d' }} · {{ client.domNodes }} nœuds
-        </span>
+
+      <div>
+        <h3>Techniques pour rester sous 300&nbsp;Mo</h3>
+        <div v-for="g in groups" :key="g.layer" class="group">
+          <p class="layer">{{ g.layer }}</p>
+          <ul>
+            <li v-for="t in g.items" :key="t.name">
+              <span class="name">{{ t.name }}</span>
+              <span class="impact">{{ t.impact }}</span>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
-
-    <h3 class="audit-title">Techniques actives (Défi Red Bull ≤ 300 Mo)</h3>
-    <ul class="tech-list">
-      <li v-for="t in techniques" :key="t.name" class="tech-item">
-        <span class="badge" :data-layer="t.layer">{{ t.layer }}</span>
-        <div>
-          <strong>{{ t.name }}</strong>
-          <p>{{ t.impact }}</p>
-        </div>
-      </li>
-    </ul>
   </section>
 </template>
 
 <style scoped>
 .audit {
-  margin-top: 0.9rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 24px;
 }
 
-.audit-grid {
+h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.cols {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 48px;
+  margin-top: 24px;
 }
 
-.kv {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem 0.65rem;
+.table {
+  margin: 0;
+}
+
+.tr {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  height: 36px;
+  border-bottom: 1px solid var(--hairline);
 }
 
-.k {
-  font-size: 0.72rem;
+dt {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.unit {
+  margin-left: 4px;
+  font-size: 12px;
   color: var(--muted);
 }
 
-.v {
-  font-size: 0.85rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.none {
+  color: var(--muted);
 }
 
-.audit-title {
-  margin: 0 0 0.6rem;
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--accent);
+.group + .group {
+  margin-top: 20px;
 }
 
-.tech-list {
+.layer {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 0.5rem;
 }
 
-.tech-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  font-size: 0.82rem;
-  line-height: 1.35;
+li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
 }
 
-.tech-item p {
-  margin: 0.12rem 0 0;
-  color: var(--muted);
+.name {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
 }
 
-.badge {
-  flex-shrink: 0;
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 0.15rem 0.42rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  margin-top: 0.1rem;
+.impact {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
 }
 
-.badge[data-layer='Backend'] {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.35);
+@media (max-width: 900px) {
+  .cols {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
 }
 
-.badge[data-layer='Frontend'] {
-  color: #34d399;
-  border-color: rgba(52, 211, 153, 0.35);
-}
-
-.badge[data-layer='Build'] {
-  color: #f59e0b;
-  border-color: rgba(245, 158, 11, 0.35);
+@media (max-width: 520px) {
+  .audit {
+    padding: 20px 16px;
+  }
 }
 </style>

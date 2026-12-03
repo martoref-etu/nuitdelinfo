@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import MemoryWingsWidget from '@/components/MemoryWingsWidget.vue'
-import { useEcoMode } from '@/composables/useMemoryGuard'
 
-const apiMessage = shallowRef<string>('Connexion…')
-const apiError = shallowRef<string | null>(null)
-const { ecoMode } = useEcoMode()
+const online = shallowRef<boolean | null>(null)
 
 let statusController: AbortController | null = null
 
@@ -15,10 +12,10 @@ onMounted(async () => {
     const res = await fetch('/api/status', { signal: statusController.signal })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data: { message: string } = await res.json()
-    apiMessage.value = data.message
+    online.value = data.message === 'OK'
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return
-    apiError.value = e instanceof Error ? e.message : String(e)
+    online.value = false
   }
 })
 
@@ -31,19 +28,17 @@ onUnmounted(() => {
 <template>
   <div class="shell">
     <header class="topbar">
-      <div>
-        <p class="mission">Mission Seul dans le Namib · Jour 1 / 121</p>
-        <h1>Cockpit Explorateur</h1>
+      <div class="brand">
+        <span class="wordmark">Cockpit explorateur</span>
+        <span class="mission">Seul dans le Namib · 121 jours</span>
       </div>
-      <div class="status-badges">
-        <span class="chip" :data-ok="!apiError && apiMessage === 'OK'">
-          QG Star Command : {{ apiError ? 'Hors ligne' : apiMessage }}
-        </span>
-        <span v-if="ecoMode" class="chip eco">Ailes Légères</span>
-      </div>
+      <span class="link" :data-state="online === null ? 'pending' : online ? 'up' : 'down'">
+        <span class="dot" aria-hidden="true" />
+        {{ online === null ? 'Liaison QG…' : online ? 'QG Star Command en ligne' : 'QG Star Command hors ligne' }}
+      </span>
     </header>
 
-    <main class="grid">
+    <main class="page">
       <MemoryWingsWidget />
     </main>
   </div>
@@ -51,13 +46,20 @@ onUnmounted(() => {
 
 <style>
 :root {
-  --bg: #0b0f14;
-  --surface: #131a23;
-  --surface-2: #0f151d;
-  --border: #243041;
-  --text: #eef2f6;
-  --muted: #93a4b8;
-  --accent: #f59e0b;
+  color-scheme: dark;
+  /* Graphite légèrement chaud : les instruments, la nuit, dans le désert. */
+  --bg: #141414;
+  --surface: #1a1a19;
+  --surface-2: #232322;
+  --hairline: rgba(237, 236, 232, 0.08);
+  --text: #edece8;
+  --text-2: #a3a29d;
+  --muted: #878681;
+  --accent: #f0a030;
+  --positive: #4cc38a;
+  --negative: #e5484d;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
@@ -70,8 +72,15 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
   -webkit-font-smoothing: antialiased;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Mode Ailes Légères : coupe les transitions, animations et effets coûteux en RAM/GPU */
@@ -87,63 +96,75 @@ html[data-eco='true'] *::after {
 
 <style scoped>
 .shell {
-  max-width: 56rem;
-  margin: 0 auto;
-  padding: 1.25rem 1rem 2.5rem;
+  min-height: 100vh;
 }
 
 .topbar {
+  height: 56px;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
-  padding-bottom: 0.9rem;
-  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.wordmark {
+  font-size: 16px;
+  font-weight: 500;
 }
 
 .mission {
-  margin: 0;
-  font-size: 0.76rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-}
-
-h1 {
-  margin: 0.15rem 0 0;
-  font-size: 1.45rem;
-}
-
-.status-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.chip {
-  font-size: 0.76rem;
-  font-weight: 600;
-  padding: 0.3rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  font-size: 13px;
   color: var(--muted);
 }
 
-.chip[data-ok='true'] {
-  color: #34d399;
-  border-color: rgba(52, 211, 153, 0.35);
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
 }
 
-.chip.eco {
-  color: #fbbf24;
-  border-color: rgba(251, 191, 36, 0.45);
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--muted);
 }
 
-.grid {
-  display: grid;
-  gap: 1rem;
+.link[data-state='up'] .dot {
+  background: var(--positive);
+}
+
+.link[data-state='down'] .dot {
+  background: var(--negative);
+}
+
+.page {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 32px;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 0 16px;
+  }
+
+  .mission {
+    display: none;
+  }
+
+  .page {
+    padding: 24px 16px;
+  }
 }
 </style>

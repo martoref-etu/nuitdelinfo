@@ -104,6 +104,14 @@ export function bytesToMB(bytes: number): number {
   return bytes / BYTES_PER_MIB
 }
 
+// Un seul format de nombre dans toute l'interface : décimales à la française.
+export function formatNumber(value: number, decimals = 0): string {
+  return value.toLocaleString('fr-FR', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
+}
+
 export function formatMB(bytes: number, decimals = 1): string {
-  return `${bytesToMB(bytes).toFixed(decimals)} Mo`
+  return `${formatNumber(bytesToMB(bytes), decimals)} Mo`
 }
