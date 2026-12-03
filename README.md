@@ -16,7 +16,7 @@ Le réseau Traefik doit exister (par défaut `traefik`). Variables (dans un `.en
 
 | Variable | Défaut |
 |---|---|
-| `DOMAIN` | `nuitdelinfo.localhost` |
+| `DOMAIN` | `les-echapes.ndi-iut-valence.fr` |
 | `TRAEFIK_NETWORK` | `traefik` |
 | `TRAEFIK_ENTRYPOINT` | `websecure` |
 | `TRAEFIK_CERTRESOLVER` | `letsencrypt` |

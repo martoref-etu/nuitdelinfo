@@ -14,7 +14,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
-      - traefik.http.routers.nuitdelinfo.rule=Host(`${DOMAIN:-nuitdelinfo.localhost}`)
+      - traefik.http.routers.nuitdelinfo.rule=Host(`${DOMAIN:-les-echapes.ndi-iut-valence.fr}`)
       - traefik.http.routers.nuitdelinfo.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.nuitdelinfo.tls=true
       - traefik.http.routers.nuitdelinfo.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
