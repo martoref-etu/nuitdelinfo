@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"goyave.dev/goyave/v5"
 	"goyave.dev/goyave/v5/cors"
@@ -15,8 +16,9 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Register enregistre l'API REST sous /api et le frontend embarqué sur le reste.
-func Register(svc *service.Service, dist fs.StatFS) func(*goyave.Server, *goyave.Router) {
+// Register enregistre l'API REST sous /api, le serveur MCP sur /mcp et le
+// frontend embarqué sur le reste.
+func Register(svc *service.Service, dist fs.StatFS, mcpHandler http.Handler) func(*goyave.Server, *goyave.Router) {
 	return func(_ *goyave.Server, router *goyave.Router) {
 		api := router.Subrouter("/api")
 		api.CORS(cors.Default())
@@ -26,6 +28,20 @@ func Register(svc *service.Service, dist fs.StatFS) func(*goyave.Server, *goyave
 		api.Controller(controller.NewExplorer(svc))
 		api.Controller(controller.NewMission(svc))
 		api.Controller(controller.NewAlert(svc))
+
+		// Serveur MCP (transport Streamable HTTP). Le handler du SDK gère
+		// lui-même le corps des requêtes : pas de middleware parse ici.
+		mcp := router.Subrouter("/mcp")
+		mcp.CORS(&cors.Options{
+			AllowedOrigins: []string{"*"},
+			AllowedMethods: []string{http.MethodGet, http.MethodPost, http.MethodDelete, http.MethodOptions},
+			AllowedHeaders: []string{"Authorization", "Content-Type", "Accept", "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-ID"},
+			ExposedHeaders: []string{"Mcp-Session-Id", "WWW-Authenticate"},
+			MaxAge:         12 * time.Hour,
+		})
+		mcp.Route([]string{http.MethodGet, http.MethodPost, http.MethodDelete}, "/", func(response *goyave.Response, request *goyave.Request) {
+			mcpHandler.ServeHTTP(response, request.Request())
+		})
 
 		router.Get("/{resource:.*}", spaHandler(dist))
 	}

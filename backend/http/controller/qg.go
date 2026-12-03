@@ -24,6 +24,13 @@ func (c *QG) RegisterRoutes(router *goyave.Router) {
 	router.Get("/overview", c.Overview)
 	router.Get("/weather", c.Weather).ValidateQuery(c.WeatherRules)
 	router.Get("/events", c.Events).ValidateQuery(c.EventsRules)
+	router.Get("/confirmations", c.Confirmations)
+}
+
+// Confirmations liste les actions demandées par une IA qui attendent une
+// confirmation humaine, avec le code à lui donner (écran du QG).
+func (c *QG) Confirmations(response *goyave.Response, _ *goyave.Request) {
+	response.JSON(http.StatusOK, c.Svc.ListConfirmations())
 }
 
 // Status indique que l'API répond.

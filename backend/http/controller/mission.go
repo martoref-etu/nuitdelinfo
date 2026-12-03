@@ -88,6 +88,7 @@ func (c *Mission) Create(response *goyave.Response, request *goyave.Request) {
 		DurationMin  int        `json:"durationMin"`
 		Difficulty   int        `json:"difficulty"`
 		PlannedStart *time.Time `json:"plannedStart"`
+		CreatedBy    string     `json:"-"`
 	}](request)
 	m, err := c.Svc.CreateMission(service.CreateMissionInput(in))
 	if err != nil {

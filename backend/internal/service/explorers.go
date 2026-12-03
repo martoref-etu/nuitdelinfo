@@ -377,3 +377,37 @@ func humanDuration(d time.Duration) string {
 		return fmt.Sprintf("%d h %02d", h, m)
 	}
 }
+
+// FindExplorer retrouve un explorateur par son identifiant ou par son nom
+// (insensible à la casse ; un début de nom suffit s'il est unique).
+func (s *Service) FindExplorer(query string) (ExplorerView, error) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return ExplorerView{}, invalid("indiquez un nom ou un identifiant d'explorateur")
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if e, ok := s.st.Explorers[query]; ok {
+		return s.viewLocked(e), nil
+	}
+	var prefix []*model.Explorer
+	names := make([]string, 0, len(s.st.Explorers))
+	for _, e := range s.st.Explorers {
+		n := strings.ToLower(e.Name)
+		names = append(names, e.Name)
+		if n == q {
+			return s.viewLocked(e), nil
+		}
+		if strings.HasPrefix(n, q) {
+			prefix = append(prefix, e)
+		}
+	}
+	if len(prefix) == 1 {
+		return s.viewLocked(prefix[0]), nil
+	}
+	slices.Sort(names)
+	if len(prefix) > 1 {
+		return ExplorerView{}, invalid("plusieurs explorateurs correspondent à %q : %s", query, strings.Join(names, ", "))
+	}
+	return ExplorerView{}, notFound("aucun explorateur ne correspond à %q (explorateurs : %s)", query, strings.Join(names, ", "))
+}

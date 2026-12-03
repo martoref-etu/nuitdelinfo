@@ -14,6 +14,10 @@ services:
       CAMP_LON: ${CAMP_LON:-4.9155}
       # auto : Open-Meteo, puis simulation si pas d'Internet
       WEATHER_MODE: ${WEATHER_MODE:-auto}
+      # Jetons du serveur MCP (variables CI/CD GitLab, masquées).
+      # Sans MCP_TOKEN, un jeton temporaire est généré et affiché dans les logs.
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      MCP_READ_TOKEN: ${MCP_READ_TOKEN:-}
     volumes:
       - data:/data
     networks:

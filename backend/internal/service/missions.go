@@ -75,6 +75,7 @@ type CreateMissionInput struct {
 	DurationMin  int // 0 = durée par défaut du modèle
 	Difficulty   int // 0 = difficulté par défaut du modèle
 	PlannedStart *time.Time
+	CreatedBy    string // "ia" si planifiée via le serveur MCP
 }
 
 // CreateMission planifie une mission et génère sa check-list,
@@ -100,6 +101,7 @@ func (s *Service) CreateMission(in CreateMissionInput) (model.Mission, error) {
 		DurationMin:  cmpOr(in.DurationMin, t.DefaultDurationMin),
 		Difficulty:   cmpOr(in.Difficulty, t.DefaultDifficulty),
 		PlannedStart: in.PlannedStart,
+		CreatedBy:    in.CreatedBy,
 		CreatedAt:    s.now(),
 	}
 	if m.Title == "" {

@@ -69,6 +69,7 @@ func (c *Alert) Create(response *goyave.Response, request *goyave.Request) {
 		Severity   string `json:"severity"`
 		Title      string `json:"title"`
 		Message    string `json:"message"`
+		Source     string `json:"-"`
 	}](request)
 	a, err := c.Svc.CreateAlert(service.CreateAlertInput(in))
 	if err != nil {
@@ -131,6 +132,7 @@ func (c *Alert) CreateHazard(response *goyave.Response, request *goyave.Request)
 		Note       string  `json:"note"`
 		ReportedBy string  `json:"reportedBy"`
 		TTLMinutes int     `json:"ttlMinutes"`
+		Source     string  `json:"-"`
 	}](request)
 	h, err := c.Svc.CreateHazard(service.CreateHazardInput(in))
 	if err != nil {

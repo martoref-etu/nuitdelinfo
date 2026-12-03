@@ -13,6 +13,7 @@ import (
 	"goyave.dev/goyave/v5/util/fsutil"
 
 	"nuitdelinfo/backend/http/route"
+	"nuitdelinfo/backend/internal/mcpserver"
 	"nuitdelinfo/backend/internal/service"
 )
 
@@ -66,7 +67,11 @@ func main() {
 		}
 	})
 	server.RegisterSignalHook()
-	server.RegisterRoutes(route.Register(svc, dist))
+	mcpSrv := mcpserver.New(svc, server.Logger, mcpserver.Config{
+		Token:     os.Getenv("MCP_TOKEN"),
+		ReadToken: os.Getenv("MCP_READ_TOKEN"),
+	})
+	server.RegisterRoutes(route.Register(svc, dist, mcpSrv.Handler()))
 
 	server.Logger.Info("Server listening", "host", cfg.GetString("server.host"), "port", cfg.GetInt("server.port"))
 	if err := server.Start(); err != nil {

@@ -33,6 +33,7 @@ type CreateHazardInput struct {
 	Note       string
 	ReportedBy string // ID d'explorateur, ou vide si signalé par le QG
 	TTLMinutes int
+	Source     string // "ia" si signalé via le serveur MCP
 }
 
 // CreateHazard enregistre un danger et prévient immédiatement les explorateurs
@@ -54,6 +55,7 @@ func (s *Service) CreateHazard(in CreateHazardInput) (model.Hazard, error) {
 		RadiusM:    cmpOr(in.RadiusM, 200),
 		Note:       strings.TrimSpace(in.Note),
 		ReportedBy: in.ReportedBy,
+		Source:     in.Source,
 		CreatedAt:  now,
 		ExpiresAt:  now.Add(time.Duration(cmpOr(in.TTLMinutes, 24*60)) * time.Minute),
 	}

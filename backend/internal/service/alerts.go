@@ -42,6 +42,7 @@ type CreateAlertInput struct {
 	Severity   string
 	Title      string
 	Message    string
+	Source     string // "ia" si l'alerte vient du serveur MCP
 }
 
 // CreateAlert envoie un message du QG à un explorateur (ou à tous).
@@ -59,6 +60,7 @@ func (s *Service) CreateAlert(in CreateAlertInput) (model.Alert, error) {
 		Severity:   in.Severity,
 		Title:      strings.TrimSpace(in.Title),
 		Message:    strings.TrimSpace(in.Message),
+		Source:     in.Source,
 	})
 	return *a, nil
 }
@@ -153,4 +155,16 @@ func sortAlerts(alerts []model.Alert) {
 		}
 		return b.CreatedAt.Compare(a.CreatedAt)
 	})
+}
+
+// GetAlert renvoie une alerte.
+func (s *Service) GetAlert(id string) (model.Alert, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, a := range s.st.Alerts {
+		if a.ID == id {
+			return *a, nil
+		}
+	}
+	return model.Alert{}, notFound("alerte %q introuvable", id)
 }

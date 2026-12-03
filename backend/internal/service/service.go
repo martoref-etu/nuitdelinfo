@@ -57,6 +57,8 @@ type Service struct {
 	vigilanceAsked map[string]time.Time
 	lastWeatherRun time.Time
 
+	confirm confirmations
+
 	dirty   atomic.Bool
 	Events  *Broker
 	weather *weatherClient

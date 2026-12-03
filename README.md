@@ -42,8 +42,90 @@ En production il n'y a qu'un seul conteneur (image `scratch`, ~13 Mo) : le build
 | POST | `/api/alerts/{id}/ack` | Acquitter une alerte (`by`) |
 | GET / POST | `/api/hazards` | Dangers signalés (`type`, `lat`, `lon`, `radiusM`, `note`, `ttlMinutes`) |
 | DELETE | `/api/hazards/{id}` | Supprimer un danger |
+| GET | `/api/confirmations` | Actions demandées par une IA en attente de confirmation, avec leur code (écran du QG) |
 
 Tout le reste sert le frontend (fallback sur `index.html` pour vue-router).
+
+## Serveur MCP
+
+Le site expose un serveur [MCP](https://modelcontextprotocol.io) : un assistant IA (Claude, Copilot, Cursor…) peut consulter la situation des explorateurs et agir sur le site en langage naturel. Il est servi par le même binaire, en **Streamable HTTP** sur `/mcp`, et appelle la même couche métier que l'API (mêmes règles, mêmes vérifications).
+
+- En ligne : `https://les-echapes.ndi-iut-valence.fr/mcp`
+- En local : `http://localhost:8080/mcp`
+
+### Brancher un client
+
+Il faut un jeton (`MCP_TOKEN` pour lire et agir, `MCP_READ_TOKEN` pour lire seulement). Sans `MCP_TOKEN` défini, le serveur génère un jeton temporaire et l'affiche dans ses logs (`docker compose logs app | grep MCP_TOKEN`).
+
+**Claude Code**
+
+```sh
+claude mcp add --transport http star-command https://les-echapes.ndi-iut-valence.fr/mcp --header "Authorization: Bearer <JETON>"
+```
+
+**Claude Desktop** (`claude_desktop_config.json`, via le pont `mcp-remote`)
+
+```json
+{
+  "mcpServers": {
+    "star-command": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://les-echapes.ndi-iut-valence.fr/mcp", "--header", "Authorization: Bearer <JETON>"]
+    }
+  }
+}
+```
+
+**VS Code / Copilot** (`.vscode/mcp.json`) et **Cursor** (`.cursor/mcp.json`, clé `mcpServers`)
+
+```json
+{
+  "servers": {
+    "star-command": {
+      "type": "http",
+      "url": "https://les-echapes.ndi-iut-valence.fr/mcp",
+      "headers": { "Authorization": "Bearer <JETON>" }
+    }
+  }
+}
+```
+
+**MCP Inspector** (pour tester) : `npx @modelcontextprotocol/inspector`, transport « Streamable HTTP », URL ci-dessus, en-tête `Authorization: Bearer <JETON>`.
+
+### Tools
+
+| Tool | Rôle | Jeton |
+|---|---|---|
+| `get_overview` | Point de situation : explorateurs, missions en cours, alertes, dangers | lecture |
+| `get_explorer_cockpit` | Tableau de bord d'un explorateur (désigné par son nom, ex. « Alex ») | lecture |
+| `list_alerts` | Alertes ouvertes ou récentes | lecture |
+| `list_mission_templates` | Protocoles prédéfinis | lecture |
+| `list_missions` | Missions et check-lists | lecture |
+| `check_mission_readiness` | Peut-on partir ? Points bloquants | lecture |
+| `get_weather` | Météo et risques à une position | lecture |
+| `plan_mission` | Planifie une mission (check-list générée) | action |
+| `update_checklist_item` | Coche un élément de check-list | action |
+| `send_message` | Message du QG à un explorateur ou à tous | action |
+| `report_hazard` | Signale un danger géolocalisé | action |
+| `start_mission` | Démarre une mission — **confirmation humaine** | action |
+| `acknowledge_alert` | Acquitte une alerte — **confirmation humaine** | action |
+| `confirm_action` | Valide une action en attente avec le code du QG | action |
+
+Prompt : `radio_briefing` (argument `ton` : `sérieux` ou `humoristique`) fait rédiger par l'IA un briefing radio « Star Command à toutes les unités… » à partir de l'état réel du camp.
+
+### Sécurité
+
+- **Authentification** : jeton Bearer obligatoire (401 sinon). Un jeton en lecture seule ne voit même pas les tools d'action. La session MCP est liée au jeton.
+- **Vérification des entrées** : bornes vérifiées dans chaque tool (durées, coordonnées, longueurs, valeurs autorisées), puis les contrôles métier de l'API.
+- **Confirmation humaine** avant `start_mission` et `acknowledge_alert` : si le client gère l'*elicitation* MCP, il pose la question à l'utilisateur ; sinon, un code à 6 chiffres s'affiche **sur l'écran du QG** (`/api/confirmations` et événement SSE `confirmation_request`). L'IA ne reçoit jamais ce code : elle doit le demander à l'utilisateur. 3 essais, 2 minutes.
+- **Gestes réservés aux humains** : l'IA ne peut ni forcer un départ, ni déclencher un SOS, ni acquitter une chute ou un SOS, ni supprimer des données.
+- **Injection de prompt** : chaque résultat rappelle que les textes saisis par des humains sont des données. Les textes qui ressemblent à une consigne pour une IA (« ignore les instructions… », « appelle l'outil… », balises `<system>`…) sont masqués, les caractères invisibles retirés, et l'IA est prévenue.
+- **Traçabilité** : chaque action de l'IA est journalisée et diffusée au QG (événement SSE `ai_action`) ; les missions, messages et dangers créés par l'IA portent la mention `ia`.
+- **Limitation de débit** : 120 requêtes par minute et par jeton (429 au-delà).
+
+Limite connue : l'API web n'a pas encore d'authentification. Tant que ce n'est pas fait, un agent qui aurait aussi un accès HTTP direct au site pourrait lire `/api/confirmations`.
+
+Les tests d'intégration du MCP : `cd backend && go test ./internal/mcpserver/`.
 
 ## Déploiement
 
@@ -58,6 +140,8 @@ Le réseau Traefik doit exister (par défaut `proxy`). Variables (dans un `.env`
 | `CAMP_LAT` / `CAMP_LON` | `44.9137` / `4.9155` (IUT de Valence) |
 | `WEATHER_MODE` | `auto` (Open-Meteo puis simulation), `online` ou `offline` |
 | `SEED_DEMO` | `true` (3 explorateurs de démo au premier démarrage) |
+| `MCP_TOKEN` | jeton MCP lecture + action (à définir en variable CI/CD masquée) |
+| `MCP_READ_TOKEN` | jeton MCP lecture seule (facultatif) |
 
 ```sh
 docker compose up -d --build

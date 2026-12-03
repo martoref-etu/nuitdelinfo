@@ -149,6 +149,7 @@ type Mission struct {
 	ExpectedReturn *time.Time      `json:"expectedReturn,omitempty"`
 	EndedAt        *time.Time      `json:"endedAt,omitempty"`
 	ForcedStart    bool            `json:"forcedStart,omitempty"`
+	CreatedBy      string          `json:"createdBy,omitempty"` // "ia" si planifiée via le serveur MCP
 	Checklist      []ChecklistItem `json:"checklist"`
 	CreatedAt      time.Time       `json:"createdAt"`
 }
@@ -194,7 +195,8 @@ type Alert struct {
 	Severity       string     `json:"severity"`
 	Title          string     `json:"title"`
 	Message        string     `json:"message"`
-	Key            string     `json:"key,omitempty"` // déduplication : une seule alerte ouverte par clé
+	Key            string     `json:"key,omitempty"`    // déduplication : une seule alerte ouverte par clé
+	Source         string     `json:"source,omitempty"` // "ia" si créée via le serveur MCP
 	CreatedAt      time.Time  `json:"createdAt"`
 	AcknowledgedAt *time.Time `json:"acknowledgedAt,omitempty"`
 	AcknowledgedBy string     `json:"acknowledgedBy,omitempty"`
@@ -215,6 +217,7 @@ type Hazard struct {
 	RadiusM    int       `json:"radiusM"`
 	Note       string    `json:"note,omitempty"`
 	ReportedBy string    `json:"reportedBy,omitempty"`
+	Source     string    `json:"source,omitempty"` // "ia" si signalé via le serveur MCP
 	CreatedAt  time.Time `json:"createdAt"`
 	ExpiresAt  time.Time `json:"expiresAt"`
 }
