@@ -9,6 +9,8 @@ services:
     environment:
       PORT: 8080
       APP_ENV: production
+      GOMEMLIMIT: 48MiB
+      GOGC: 50
     networks:
       - proxy
     labels:
