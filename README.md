@@ -42,6 +42,7 @@ En production il n'y a qu'un seul conteneur (image `scratch`, ~13 Mo) : le build
 | POST | `/api/alerts/{id}/ack` | Acquitter une alerte (`by`) |
 | GET / POST | `/api/hazards` | Dangers signalés (`type`, `lat`, `lon`, `radiusM`, `note`, `ttlMinutes`) |
 | DELETE | `/api/hazards/{id}` | Supprimer un danger |
+| GET | `/api/metrics/memory` | Mémoire du runtime Go (widget « Ailes Légères », défi RAM) |
 | GET | `/api/confirmations` | Actions demandées par une IA en attente de confirmation, avec leur code (écran du QG) |
 
 Tout le reste sert le frontend (fallback sur `index.html` pour vue-router).

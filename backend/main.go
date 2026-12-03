@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 
 	"goyave.dev/goyave/v5"
@@ -23,7 +24,30 @@ import (
 //go:embed all:dist
 var distFS embed.FS
 
+const (
+	defaultMemLimitBytes = 48 << 20 // 48 MiB (conteneur bridé à 64 Mo)
+	defaultGCPercent     = 50       // GC plus fréquent pour garder une empreinte RAM minimale
+)
+
+func configureMemoryProfile() int64 {
+	// Respecte GOMEMLIMIT si défini dans l'environnement, sinon applique 48 MiB.
+	var limit int64
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(defaultMemLimitBytes)
+		limit = defaultMemLimitBytes
+	} else {
+		limit = debug.SetMemoryLimit(-1)
+	}
+
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(defaultGCPercent)
+	}
+	return limit
+}
+
 func main() {
+	memLimit := configureMemoryProfile()
+
 	cfg := config.LoadDefault()
 	cfg.Set("app.name", "nuitdelinfo")
 	cfg.Set("app.environment", getEnv("APP_ENV", "production"))
@@ -71,7 +95,7 @@ func main() {
 		Token:     os.Getenv("MCP_TOKEN"),
 		ReadToken: os.Getenv("MCP_READ_TOKEN"),
 	})
-	server.RegisterRoutes(route.Register(svc, dist, mcpSrv.Handler()))
+	server.RegisterRoutes(route.Register(svc, dist, mcpSrv.Handler(), memLimit))
 
 	server.Logger.Info("Server listening", "host", cfg.GetString("server.host"), "port", cfg.GetInt("server.port"))
 	if err := server.Start(); err != nil {

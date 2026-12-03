@@ -9,6 +9,9 @@ services:
     environment:
       PORT: 8080
       APP_ENV: production
+      # Runtime Go bridé (conteneur limité à 64 Mo)
+      GOMEMLIMIT: 48MiB
+      GOGC: 50
       # Position du camp de base (IUT de Valence par défaut)
       CAMP_LAT: ${CAMP_LAT:-44.9137}
       CAMP_LON: ${CAMP_LON:-4.9155}
