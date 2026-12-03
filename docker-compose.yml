@@ -10,10 +10,10 @@ services:
       PORT: 8080
       APP_ENV: production
     networks:
-      - traefik
+      - proxy
     labels:
       - traefik.enable=true
-      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+      - traefik.docker.network=${TRAEFIK_NETWORK:-proxy}
       - traefik.http.routers.nuitdelinfo.rule=Host(`${DOMAIN:-les-echapes.ndi-iut-valence.fr}`)
       - traefik.http.routers.nuitdelinfo.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.nuitdelinfo.tls=true
@@ -31,9 +31,9 @@ services:
     volumes:
       - ./frontend/src:/app/src
     networks:
-      - traefik
+      - proxy
 
 networks:
-  traefik:
-    name: ${TRAEFIK_NETWORK:-traefik}
+  proxy:
+    name: ${TRAEFIK_NETWORK:-proxy}
     external: true

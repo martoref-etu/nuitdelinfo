@@ -12,12 +12,12 @@ En production il n'y a qu'un seul conteneur (image `scratch`, ~10 Mo) : le build
 
 ## Déploiement
 
-Le réseau Traefik doit exister (par défaut `traefik`). Variables (dans un `.env` à la racine si besoin) :
+Le réseau Traefik doit exister (par défaut `proxy`). Variables (dans un `.env` à la racine si besoin) :
 
 | Variable | Défaut |
 |---|---|
 | `DOMAIN` | `les-echapes.ndi-iut-valence.fr` |
-| `TRAEFIK_NETWORK` | `traefik` |
+| `TRAEFIK_NETWORK` | `proxy` |
 | `TRAEFIK_ENTRYPOINT` | `websecure` |
 | `TRAEFIK_CERTRESOLVER` | `letsencrypt` |
 
