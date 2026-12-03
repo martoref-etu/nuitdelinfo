@@ -9,6 +9,13 @@ services:
     environment:
       PORT: 8080
       APP_ENV: production
+      # Position du camp de base (IUT de Valence par défaut)
+      CAMP_LAT: ${CAMP_LAT:-44.9137}
+      CAMP_LON: ${CAMP_LON:-4.9155}
+      # auto : Open-Meteo, puis simulation si pas d'Internet
+      WEATHER_MODE: ${WEATHER_MODE:-auto}
+    volumes:
+      - data:/data
     networks:
       - proxy
     labels:
@@ -32,6 +39,9 @@ services:
       - ./frontend/src:/app/src
     networks:
       - proxy
+
+volumes:
+  data:
 
 networks:
   proxy:

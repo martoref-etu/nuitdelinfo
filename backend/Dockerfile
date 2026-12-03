@@ -15,11 +15,17 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=frontend /app/dist ./dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /server .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /server . \
+ && mkdir /data
 
-# 3. Image finale minimale : uniquement le binaire
+# 3. Image finale minimale : le binaire, les certificats (météo en HTTPS)
+#    et un dossier /data accessible en écriture pour la persistance.
 FROM scratch
+COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=backend --chown=65534:65534 /data /data
 COPY --from=backend /server /server
+ENV DATA_DIR=/data
+VOLUME /data
 EXPOSE 8080
 USER 65534:65534
 ENTRYPOINT ["/server"]
