@@ -20,6 +20,7 @@ export default defineConfig({
     // En dev, les appels /api sont redirigés vers le backend Go.
     proxy: {
       '/api': process.env.API_URL ?? 'http://localhost:8080',
+      '/mcp': process.env.API_URL ?? 'http://localhost:8080',
     },
   },
 })
