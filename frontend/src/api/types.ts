@@ -184,3 +184,39 @@ export interface StreamEvent<T = unknown> {
   at: string
   data: T
 }
+
+export interface CheckResult {
+  itemId: string
+  label: string
+  critical: boolean
+  auto?: string
+  ok: boolean
+  detail?: string
+}
+
+export interface Readiness {
+  missionId: string
+  ready: boolean
+  summary: string
+  blockers: CheckResult[]
+  warnings: CheckResult[]
+  checks: CheckResult[]
+}
+
+export interface MissionTemplate {
+  id: string
+  name: string
+  description: string
+  kind: string
+  defaultDurationMin: number
+  defaultDifficulty: number
+}
+
+export interface Telemetry {
+  at: string
+  lat?: number
+  lon?: number
+  battery?: number
+  activity?: string
+  heartRate?: number
+}

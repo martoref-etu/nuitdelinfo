@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onUnmounted, shallowRef } from 'vue'
-import { api, enc, errorMessage } from '@/api/client'
+import { enc, errorMessage } from '@/api/client'
+import { useOutbox } from '@/composables/useOutbox'
 import type { VigilanceResult } from '@/api/types'
 import { formatNumber } from '@/utils/memory'
 
@@ -10,6 +11,8 @@ const emit = defineEmits<{ close: []; done: [result: VigilanceResult] }>()
 type Phase = 'ready' | 'waiting' | 'target' | 'early' | 'sending' | 'result' | 'error'
 
 const MISS_AFTER_MS = 5000
+const { send: outboxSend } = useOutbox()
+const queued = shallowRef(false)
 
 const phase = shallowRef<Phase>('ready')
 const result = shallowRef<VigilanceResult | null>(null)
@@ -18,7 +21,6 @@ const errorText = shallowRef('')
 
 let timer: number | null = null
 let shownAt = 0
-let controller: AbortController | null = null
 
 function clearTimer(): void {
   if (timer !== null) {
@@ -54,18 +56,24 @@ async function send(ms: number | null): Promise<void> {
   clearTimer()
   reactionMs.value = ms
   phase.value = 'sending'
-  controller?.abort()
-  controller = new AbortController()
   const body = ms === null ? { missed: true } : { reactionMs: Math.min(10000, Math.max(80, ms)) }
   try {
-    const res = await api.post<VigilanceResult>(
+    const res = await outboxSend<VigilanceResult>(
+      'vigilance',
+      'POST',
       `/api/explorers/${enc(props.explorerId)}/vigilance`,
       body,
-      controller.signal,
     )
-    result.value = res
+    if (res.queued) {
+      queued.value = true
+      result.value = null
+      phase.value = 'result'
+      return
+    }
+    queued.value = false
+    result.value = res.data
     phase.value = 'result'
-    emit('done', res)
+    emit('done', res.data)
   } catch (e) {
     errorText.value = errorMessage(e)
     phase.value = 'error'
@@ -74,7 +82,6 @@ async function send(ms: number | null): Promise<void> {
 
 onUnmounted(() => {
   clearTimer()
-  controller?.abort()
 })
 </script>
 
@@ -86,7 +93,7 @@ onUnmounted(() => {
     </div>
 
     <p v-if="phase === 'ready'" class="hint">
-      {{ prompt || 'Touchez la zone dès que la cible apparaît.' }}
+      {{ prompt || 'Un voyant va passer à l’ambre. Touchez l’écran dès qu’il s’allume.' }}
     </p>
 
     <button
@@ -94,16 +101,17 @@ onUnmounted(() => {
       type="button"
       class="pad"
       :data-phase="phase"
-      :aria-label="phase === 'target' ? 'Toucher maintenant' : 'Attendez la cible'"
+      :aria-label="phase === 'target' ? 'Toucher maintenant' : 'Attendez le voyant ambre'"
       @pointerdown.prevent="press"
       @keydown.space.prevent="press"
       @keydown.enter.prevent="press"
     >
-      <span v-if="phase === 'target'" class="target" aria-hidden="true" />
-      <span v-else class="pad-text">Attendez la cible</span>
+      <span class="lamp" :data-lit="phase === 'target'" aria-hidden="true" />
+      <span class="pad-text">{{ phase === 'target' ? 'Touchez !' : 'Touchez quand le voyant passe à l’ambre' }}</span>
     </button>
 
-    <p v-if="phase === 'early'" class="hint">Trop tôt. Attendez que la cible apparaisse.</p>
+    <p v-if="phase === 'early'" class="hint">Trop tôt : le voyant n’était pas encore allumé.</p>
+    <p v-if="phase === 'result' && queued" class="hint">Hors ligne : le résultat partira au retour du réseau.</p>
     <p v-if="phase === 'sending'" class="hint">Envoi du résultat…</p>
 
     <div v-if="phase === 'result' && result" class="outcome">
@@ -167,7 +175,7 @@ onUnmounted(() => {
 .pad {
   appearance: none;
   width: 100%;
-  height: 200px;
+  height: 240px;
   display: grid;
   place-items: center;
   border: 1px solid var(--hairline-2);
@@ -180,12 +188,27 @@ onUnmounted(() => {
   user-select: none;
 }
 
-.target {
-  width: 64px;
-  height: 64px;
-  border-radius: 32px;
-  border: 2px solid var(--accent);
-  background: rgba(240, 160, 48, 0.16);
+.pad {
+  align-content: center;
+  gap: 16px;
+}
+
+.lamp {
+  width: 88px;
+  height: 88px;
+  border-radius: 44px;
+  border: 2px solid var(--hairline-2);
+  background: var(--surface-2);
+}
+
+.lamp[data-lit='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.pad-text {
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 .readouts {

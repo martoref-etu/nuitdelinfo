@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { useNightMode } from '@/composables/usePrefs'
+
+const { flag: night, toggle: toggleNight } = useNightMode()
 
 const route = useRoute()
 
@@ -53,6 +56,16 @@ onUnmounted(() => {
           {{ l.label }}
         </RouterLink>
       </nav>
+      <button
+        type="button"
+        class="night"
+        :aria-pressed="night"
+        title="Lampe rouge : préserve la vision de nuit"
+        @click="toggleNight"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 10.2A5.5 5.5 0 0 1 5.8 3.5a5.5 5.5 0 1 0 6.7 6.7Z" /></svg>
+        <span class="night-text">Lampe rouge</span>
+      </button>
       <span
         class="link"
         :data-state="online === null ? 'pending' : online ? 'up' : 'down'"
@@ -86,8 +99,28 @@ onUnmounted(() => {
   --accent: #f0a030;
   --positive: #4cc38a;
   --negative: #e5484d;
+  --accent-soft: rgba(240, 160, 48, 0.16);
+  --negative-soft: rgba(229, 72, 77, 0.6);
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Lampe rouge : tout en rouge sur noir, la vision de nuit reste intacte.
+   Les voyants se lisent alors par la forme (plein / vide), plus par la couleur. */
+html[data-night='true'] {
+  --bg: #000;
+  --surface: #0b0101;
+  --surface-2: #170303;
+  --hairline: rgba(255, 64, 40, 0.14);
+  --hairline-2: rgba(255, 64, 40, 0.3);
+  --text: #ff5a44;
+  --text-2: #c23a28;
+  --muted: #8c2a1c;
+  --accent: #ff3b24;
+  --positive: #d8412c;
+  --negative: #ff2410;
+  --accent-soft: rgba(255, 59, 36, 0.16);
+  --negative-soft: rgba(255, 36, 16, 0.5);
 }
 
 * {
@@ -297,6 +330,33 @@ html[data-eco='true'] *::after {
   background: var(--surface-2);
 }
 
+.night {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.night svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.night[aria-pressed='true'] {
+  border-color: var(--hairline-2);
+  color: var(--text);
+}
+
 .link {
   display: inline-flex;
   align-items: center;
@@ -334,7 +394,8 @@ html[data-eco='true'] *::after {
 }
 
 @media (max-width: 760px) {
-  .link-text {
+  .link-text,
+  .night-text {
     display: none;
   }
 }
@@ -358,7 +419,7 @@ html[data-eco='true'] *::after {
   }
 }
 
-@media (max-width: 400px) {
+@media (max-width: 480px) {
   .wordmark {
     display: none;
   }
@@ -367,7 +428,7 @@ html[data-eco='true'] *::after {
     margin-left: 0;
   }
 
-  .link {
+  .night {
     margin-left: auto;
   }
 }

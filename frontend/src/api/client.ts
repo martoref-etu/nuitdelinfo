@@ -7,6 +7,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly details?: unknown,
   ) {
     super(message)
   }
@@ -30,13 +31,15 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
   })
   if (!res.ok) {
     let msg = `HTTP ${res.status}`
+    let details: unknown
     try {
-      const data: { error?: unknown } = await res.json()
+      const data: { error?: unknown; details?: unknown } = await res.json()
       if (typeof data.error === 'string') msg = data.error
+      details = data.details
     } catch {
       // Corps vide ou non JSON : on garde le code HTTP.
     }
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, details)
   }
   return (await res.json()) as T
 }

@@ -2,18 +2,16 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { api, enc, errorMessage, isAbort } from '@/api/client'
-import type { Alert, Cockpit, ExplorerView, Mission } from '@/api/types'
+import type { Alert, Cockpit, ExplorerView } from '@/api/types'
+import HoldButton from '@/components/HoldButton.vue'
+import MissionPanel from '@/components/MissionPanel.vue'
+import { useAlertVoice } from '@/composables/useAlertVoice'
+import { useCompass } from '@/composables/useCompass'
 import { useLiveData } from '@/composables/useLiveData'
-import {
-  ACTIVITY_LABEL,
-  LEVEL_LABEL,
-  SEVERITY_LABEL,
-  STATUS_LABEL,
-  ago,
-  clockTime,
-  distance,
-  duration,
-} from '@/utils/format'
+import { useOutbox } from '@/composables/useOutbox'
+import { useSharePref, useVoicePref } from '@/composables/usePrefs'
+import { useTelemetrySender } from '@/composables/useTelemetrySender'
+import { ACTIVITY_LABEL, LEVEL_LABEL, SEVERITY_LABEL, STATUS_LABEL, ago, clockTime, distance } from '@/utils/format'
 import { formatNumber } from '@/utils/memory'
 
 // Le test n'est téléchargé que lorsqu'on l'ouvre.
@@ -51,6 +49,8 @@ async function loadExplorers(): Promise<void> {
 
 const vigilancePrompt = shallowRef<string | null>(null)
 const showVigilance = shallowRef(false)
+// Incrémenté à chaque événement : le panneau mission relit sa préparation.
+const refreshKey = shallowRef(0)
 
 const { data, error, connected, refresh } = useLiveData<Cockpit>(
   () => (explorerId.value ? `/api/explorers/${enc(explorerId.value)}/cockpit` : null),
@@ -61,23 +61,17 @@ const { data, error, connected, refresh } = useLiveData<Cockpit>(
         const msg = (e.data as { message?: string } | null)?.message
         vigilancePrompt.value = msg ?? null
         showVigilance.value = true
+        navigator.vibrate?.([120, 80, 120])
         return false
       }
       // Les confirmations et actions IA concernent l'écran du QG.
       if (e.type === 'confirmation_request' || e.type === 'ai_action') return false
+      refreshKey.value++
     },
   },
 )
 
 const cockpit = computed(() => data.value)
-const mission = computed(() => cockpit.value?.mission ?? null)
-
-const checklistDone = computed(() => mission.value?.checklist.filter((i) => i.done).length ?? 0)
-const criticalLeft = computed(
-  () => mission.value?.checklist.filter((i) => i.critical && !i.done).length ?? 0,
-)
-
-const nextHours = computed(() => cockpit.value?.weather.hourly.slice(1, 7) ?? [])
 
 function severityOrder(a: Alert): number {
   return a.severity === 'critical' ? 0 : a.severity === 'warning' ? 1 : 2
@@ -85,105 +79,90 @@ function severityOrder(a: Alert): number {
 const alerts = computed(() =>
   [...(cockpit.value?.alerts ?? [])].sort((a, b) => severityOrder(a) - severityOrder(b)),
 )
+const nextHours = computed(() => cockpit.value?.weather.hourly.slice(1, 7) ?? [])
 
-// Check-list : on applique la réponse tout de suite, le flux confirmera.
-const pendingItems = shallowRef<ReadonlySet<string>>(new Set())
-const checklistError = shallowRef<string | null>(null)
+// Voix et vibration pour chaque nouvelle alerte.
+const { flag: voiceOn, toggle: toggleVoice } = useVoicePref()
+const { canSpeak, test: testVoice } = useAlertVoice(computed(() => cockpit.value?.alerts))
 
-async function toggleItem(itemId: string, done: boolean): Promise<void> {
-  const m = mission.value
-  if (!m || pendingItems.value.has(itemId)) return
-  pendingItems.value = new Set([...pendingItems.value, itemId])
-  try {
-    const updated = await api.patch<Mission>(
-      `/api/missions/${enc(m.id)}/checklist/${enc(itemId)}`,
-      { done },
-    )
-    const current = data.value
-    if (current?.mission?.id === updated.id) {
-      data.value = { ...current, mission: { ...current.mission, checklist: updated.checklist } }
-    }
-    checklistError.value = null
-  } catch (e) {
-    checklistError.value = errorMessage(e)
-  } finally {
-    const next = new Set(pendingItems.value)
-    next.delete(itemId)
-    pendingItems.value = next
-  }
-}
+// Le téléphone rend compte au QG (position, batterie, chute), hors ligne compris.
+const { flag: shareOn, toggle: toggleShare } = useSharePref()
+const { lastSentAt, gpsError, fallDetected } = useTelemetrySender(explorerId, shareOn)
+const { queue, online, send } = useOutbox()
 
-// SOS en deux gestes : on ne déclenche pas une alerte critique par mégarde.
-// Sans geste pendant 8 s, la demande retombe (la saisie du message relance le délai).
-const SOS_CONFIRM_MS = 8000
-const sosArmed = shallowRef(false)
-const sosMessage = shallowRef('')
-const sosSending = shallowRef(false)
+// Boussole : capteur du téléphone, sinon cap calculé nord en haut.
+const compass = useCompass()
+const heading = compass.heading
+const compassState = compass.state
+const bearing = computed(() => cockpit.value?.camp.bearingDeg ?? null)
+const dialRotation = computed(() => (heading.value === null ? 0 : -heading.value))
+const needleRotation = computed(() => (bearing.value ?? 0) + dialRotation.value)
+const turnHint = computed(() => {
+  if (heading.value === null || bearing.value === null) return null
+  const d = ((bearing.value - heading.value + 540) % 360) - 180
+  if (Math.abs(d) <= 10) return 'Droit devant'
+  return d > 0 ? `${Math.round(d)}° à droite` : `${Math.round(-d)}° à gauche`
+})
+
+// SOS : maintenu 2 s, mis en file s'il n'y a pas de réseau.
+const sosState = shallowRef<'idle' | 'sending' | 'sent' | 'queued'>('idle')
 const sosSentAt = shallowRef<string | null>(null)
 const sosError = shallowRef<string | null>(null)
-let sosTimer: number | null = null
-
-function clearSosTimer(): void {
-  if (sosTimer !== null) {
-    window.clearTimeout(sosTimer)
-    sosTimer = null
-  }
-}
-
-function armSos(): void {
-  sosArmed.value = true
-  sosError.value = null
-  clearSosTimer()
-  sosTimer = window.setTimeout(() => {
-    if (!sosSending.value) sosArmed.value = false
-  }, SOS_CONFIRM_MS)
-}
-
-function cancelSos(): void {
-  clearSosTimer()
-  sosArmed.value = false
-  sosMessage.value = ''
-}
 
 async function sendSos(): Promise<void> {
-  if (!explorerId.value || sosSending.value) return
-  clearSosTimer()
-  sosSending.value = true
+  if (!explorerId.value || sosState.value === 'sending') return
+  sosState.value = 'sending'
   try {
-    const a = await api.post<Alert>(`/api/explorers/${enc(explorerId.value)}/sos`, {
-      message: sosMessage.value.trim().slice(0, 280),
-    })
-    sosSentAt.value = a.createdAt
-    sosArmed.value = false
-    sosMessage.value = ''
+    const res = await send<Alert>('sos', 'POST', `/api/explorers/${enc(explorerId.value)}/sos`, {})
+    if (res.queued) {
+      sosState.value = 'queued'
+    } else {
+      sosState.value = 'sent'
+      sosSentAt.value = res.data.createdAt
+      void refresh()
+    }
     sosError.value = null
-    void refresh()
   } catch (e) {
+    sosState.value = 'idle'
     sosError.value = errorMessage(e)
-  } finally {
-    sosSending.value = false
   }
 }
+
+// Le SOS mis en file est parti : on le signale dès que la file se vide.
+watch(
+  () => queue.value.some((q) => q.kind === 'sos'),
+  (has, had) => {
+    if (had && !has && sosState.value === 'queued') {
+      sosState.value = 'sent'
+      sosSentAt.value = new Date().toISOString()
+      void refresh()
+    }
+  },
+)
 
 function openVigilance(): void {
   vigilancePrompt.value = null
   showVigilance.value = true
 }
 
-watch(explorerId, (id) => {
-  showVigilance.value = false
-  sosSentAt.value = null
-  cancelSos()
-  if (id) {
-    try {
-      localStorage.setItem(LAST_KEY, id)
-    } catch {
-      // Stockage indisponible : rien de grave.
+watch(
+  explorerId,
+  (id) => {
+    showVigilance.value = false
+    sosState.value = 'idle'
+    sosSentAt.value = null
+    if (id) {
+      try {
+        localStorage.setItem(LAST_KEY, id)
+      } catch {
+        // Stockage indisponible : rien de grave.
+      }
+    } else {
+      void loadExplorers()
     }
-  } else {
-    void loadExplorers()
-  }
-}, { immediate: true })
+  },
+  { immediate: true },
+)
 
 onMounted(() => {
   try {
@@ -193,14 +172,14 @@ onMounted(() => {
   }
 })
 
-onUnmounted(() => {
-  clearSosTimer()
-  pickerController?.abort()
+onUnmounted(() => pickerController?.abort())
+
+const linkLabel = computed(() => {
+  if (!online.value) return 'hors ligne'
+  return connected.value ? 'liaison temps réel' : 'liaison interrompue'
 })
 
-function needleTransform(deg: number | undefined): string {
-  return `rotate(${deg ?? 0} 60 60)`
-}
+const isoOf = (ms: number) => new Date(ms).toISOString()
 </script>
 
 <template>
@@ -235,7 +214,8 @@ function needleTransform(deg: number | undefined): string {
           <h1 class="page-title">{{ cockpit.explorer.name }}</h1>
           <p class="page-sub">
             {{ STATUS_LABEL[cockpit.explorer.status] }}<template v-if="cockpit.explorer.role"> · {{ cockpit.explorer.role }}</template>
-            · <span :class="{ stale: !connected }">{{ connected ? 'liaison temps réel' : 'liaison interrompue' }}</span>
+            · <span :class="{ stale: !connected || !online }">{{ linkLabel }}</span>
+            <template v-if="queue.length"> · {{ queue.length }} envoi{{ queue.length > 1 ? 's' : '' }} en attente</template>
           </p>
         </div>
         <RouterLink to="/explorateur" class="switch-link">Changer</RouterLink>
@@ -244,117 +224,84 @@ function needleTransform(deg: number | undefined): string {
       <section class="headline" :data-level="cockpit.level" aria-live="polite">
         <span class="label">{{ LEVEL_LABEL[cockpit.level] }}</span>
         <p class="headline-text">{{ cockpit.headline }}</p>
-        <p v-if="error" class="error-note">Dernière mise à jour en échec : {{ error }}</p>
+        <p v-if="error" class="error-note">Hors ligne, dernier état connu. ({{ error }})</p>
       </section>
 
       <div class="grid">
         <div class="col col-main">
-          <!-- Retour au camp -->
+          <!-- Retour au camp : le grand cadran -->
           <section class="card camp" aria-labelledby="camp-title">
             <div class="card-head">
               <h2 id="camp-title" class="card-title">Retour au camp</h2>
-              <span v-if="cockpit.camp.direction" class="card-meta">{{ cockpit.camp.direction }}</span>
+              <span class="card-meta">{{ heading !== null ? 'boussole du téléphone' : 'cap calculé, nord en haut' }}</span>
             </div>
             <div v-if="cockpit.camp.distanceM !== undefined" class="camp-body">
-              <svg class="rose" viewBox="0 0 120 120" role="img" :aria-label="`Cap ${cockpit.camp.bearingDeg} degrés`">
-                <circle cx="60" cy="60" r="54" class="rose-ring" />
-                <g class="rose-ticks">
-                  <line v-for="t in 12" :key="t" x1="60" y1="8" x2="60" :y2="t % 3 === 1 ? 16 : 12" :transform="`rotate(${(t - 1) * 30} 60 60)`" />
+              <svg class="dial" viewBox="0 0 240 240" role="img" :aria-label="`Camp à ${cockpit.camp.bearingDeg} degrés, ${cockpit.camp.direction}`">
+                <g :transform="`rotate(${dialRotation} 120 120)`">
+                  <circle cx="120" cy="120" r="112" class="dial-ring" />
+                  <g class="dial-ticks">
+                    <line
+                      v-for="t in 72"
+                      :key="t"
+                      x1="120"
+                      y1="10"
+                      x2="120"
+                      :y2="(t - 1) % 18 === 0 ? 26 : (t - 1) % 6 === 0 ? 20 : 15"
+                      :class="{ major: (t - 1) % 6 === 0 }"
+                      :transform="`rotate(${(t - 1) * 5} 120 120)`"
+                    />
+                  </g>
+                  <text v-for="(c, i) in ['N', 'E', 'S', 'O']" :key="c" x="120" y="44" class="dial-card" :transform="`rotate(${i * 90} 120 120)`">{{ c }}</text>
                 </g>
-                <text x="60" y="28" class="rose-n">N</text>
-                <g :transform="needleTransform(cockpit.camp.bearingDeg)">
-                  <path d="M60 22 L66 62 L60 58 L54 62 Z" class="needle" />
+                <g :transform="`rotate(${needleRotation} 120 120)`">
+                  <path d="M120 40 L131 124 L120 116 L109 124 Z" class="needle" />
                 </g>
-                <circle cx="60" cy="60" r="3" class="hub" />
+                <circle cx="120" cy="120" r="5" class="hub" />
+                <path d="M120 2 L126 10 L114 10 Z" class="lubber" />
               </svg>
               <div class="camp-readouts">
                 <div>
                   <span class="label">Distance</span>
                   <span class="ro big">{{ distance(cockpit.camp.distanceM).value }}<span class="unit">{{ distance(cockpit.camp.distanceM).unit }}</span></span>
                 </div>
-                <div>
-                  <span class="label">Cap</span>
-                  <span class="ro">{{ cockpit.camp.bearingDeg }}<span class="unit">°</span></span>
+                <div class="pair">
+                  <div>
+                    <span class="label">Cap</span>
+                    <span class="ro">{{ cockpit.camp.bearingDeg }}<span class="unit">° {{ cockpit.camp.direction }}</span></span>
+                  </div>
+                  <div v-if="turnHint">
+                    <span class="label">Tourner</span>
+                    <span class="ro">{{ turnHint }}</span>
+                  </div>
                 </div>
+                <button v-if="compassState === 'off'" type="button" class="btn" @click="compass.enable">Activer la boussole</button>
+                <p v-else-if="compassState === 'denied'" class="empty-note">Capteur refusé : cap calculé.</p>
+                <p v-else-if="compassState === 'on' && heading === null" class="empty-note">En attente du magnétomètre…</p>
               </div>
             </div>
-            <p v-else class="empty-note">Position inconnue : le téléphone n'a pas encore envoyé de GPS.</p>
+            <p v-else class="empty-note">Position inconnue : activez le partage de position plus bas.</p>
           </section>
 
-          <!-- Mission -->
-          <section class="card mission" aria-labelledby="mission-title">
-            <div class="card-head">
-              <h2 id="mission-title" class="card-title">{{ mission ? mission.title : 'Mission' }}</h2>
-              <span v-if="mission" class="card-meta">{{ checklistDone }} / {{ mission.checklist.length }}</span>
-            </div>
-            <template v-if="mission">
-              <div class="mission-times">
-                <div>
-                  <span class="label">Écoulé</span>
-                  <span class="ro">{{ duration(mission.elapsedMin).value }}<span v-if="duration(mission.elapsedMin).unit" class="unit">{{ duration(mission.elapsedMin).unit }}</span></span>
-                </div>
-                <div>
-                  <span class="label">{{ mission.remainingMin < 0 ? 'Retard' : 'Restant' }}</span>
-                  <span class="ro" :data-level="mission.remainingMin < 0 ? 'attention' : undefined">{{ duration(mission.remainingMin).value }}<span v-if="duration(mission.remainingMin).unit" class="unit">{{ duration(mission.remainingMin).unit }}</span></span>
-                </div>
-                <div v-if="mission.expectedReturn">
-                  <span class="label">Retour prévu</span>
-                  <span class="ro">{{ clockTime(mission.expectedReturn) }}</span>
-                </div>
-              </div>
-              <div class="bar" role="progressbar" :aria-valuenow="mission.progress" aria-valuemin="0" aria-valuemax="100" aria-label="Avancement de la mission">
-                <div class="bar-fill" :data-late="mission.remainingMin < 0" :style="{ transform: `scaleX(${mission.progress / 100})` }" />
-              </div>
-              <p v-if="criticalLeft > 0" class="critical-left" data-level="attention">
-                {{ criticalLeft }} élément{{ criticalLeft > 1 ? 's' : '' }} critique{{ criticalLeft > 1 ? 's' : '' }} à vérifier
-              </p>
-              <ul class="checklist">
-                <li v-for="item in mission.checklist" :key="item.id">
-                  <button
-                    type="button"
-                    class="check"
-                    role="checkbox"
-                    :aria-checked="item.done"
-                    :disabled="pendingItems.has(item.id)"
-                    @click="toggleItem(item.id, !item.done)"
-                  >
-                    <span class="box" :data-done="item.done" aria-hidden="true">
-                      <svg v-if="item.done" viewBox="0 0 16 16"><path d="M3.5 8.5 L6.5 11.5 L12.5 4.5" /></svg>
-                    </span>
-                    <span class="check-text">
-                      <span class="check-label" :data-done="item.done">{{ item.label }}</span>
-                      <span class="label">
-                        {{ item.category }}<template v-if="item.quantity"> · {{ item.quantity }}</template><template v-if="item.critical"> · critique</template><template v-if="item.auto"> · vérifié automatiquement</template>
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              </ul>
-              <p v-if="checklistError" class="error-note">{{ checklistError }}</p>
-            </template>
-            <p v-else class="empty-note">Aucune mission en cours.</p>
-          </section>
+          <MissionPanel
+            :explorer-id="cockpit.explorer.id"
+            :active="cockpit.mission ?? null"
+            :refresh-key="refreshKey"
+            @changed="refresh"
+          />
         </div>
 
         <div class="col col-side">
           <!-- Gestes d'urgence -->
           <section class="card actions" aria-label="Urgence et vigilance">
-            <div v-if="!sosArmed" class="action-row">
-              <button type="button" class="btn sos" @click="armSos">SOS</button>
-              <button type="button" class="btn" @click="openVigilance">Test de vigilance</button>
+            <HoldButton label="SOS" :disabled="sosState === 'sending'" @complete="sendSos" />
+            <div class="actions-side">
+              <p v-if="sosState === 'sent' && sosSentAt" class="sos-note">SOS reçu par le QG à {{ clockTime(sosSentAt) }}.</p>
+              <p v-else-if="sosState === 'queued'" class="sos-note queued">Pas de réseau : SOS gardé, renvoyé dès que la liaison revient.</p>
+              <p v-else-if="sosState === 'sending'" class="sos-note">Envoi du SOS…</p>
+              <p v-else class="sos-note">Maintenez 2 s pour alerter le QG avec votre position.</p>
+              <p v-if="sosError" class="error-note">SOS refusé : {{ sosError }}</p>
+              <button type="button" class="btn wide" @click="openVigilance">Test de vigilance</button>
             </div>
-            <div v-else class="sos-confirm">
-              <label class="label" for="sos-msg">Message pour le QG (facultatif)</label>
-              <input id="sos-msg" v-model="sosMessage" class="input" @input="armSos" maxlength="280" placeholder="Ex. cheville tordue, je ne peux plus marcher" />
-              <div class="action-row">
-                <button type="button" class="btn sos" :disabled="sosSending" @click="sendSos">
-                  {{ sosSending ? 'Envoi…' : 'Envoyer le SOS' }}
-                </button>
-                <button type="button" class="btn" :disabled="sosSending" @click="cancelSos">Annuler</button>
-              </div>
-            </div>
-            <p v-if="sosSentAt" class="sos-sent">SOS reçu par le QG à {{ clockTime(sosSentAt) }}.</p>
-            <p v-if="sosError" class="error-note">SOS non envoyé : {{ sosError }}</p>
           </section>
 
           <VigilanceTest
@@ -365,6 +312,39 @@ function needleTransform(deg: number | undefined): string {
             @close="showVigilance = false"
             @done="refresh"
           />
+
+          <!-- Alertes et dangers -->
+          <section class="card alerts" aria-labelledby="alerts-title">
+            <div class="card-head">
+              <h2 id="alerts-title" class="card-title">Alertes</h2>
+              <span class="card-meta">{{ alerts.length }} ouverte{{ alerts.length > 1 ? 's' : '' }}</span>
+            </div>
+            <ul v-if="alerts.length" class="rows">
+              <li v-for="a in alerts" :key="a.id">
+                <div class="row-top">
+                  <span class="row-title">{{ a.title }}</span>
+                  <span class="sev" :data-severity="a.severity">{{ SEVERITY_LABEL[a.severity] }}</span>
+                </div>
+                <p class="row-text">{{ a.message }}</p>
+                <span class="label">{{ clockTime(a.createdAt) }}<template v-if="!a.explorerId"> · à tous</template><template v-if="a.source === 'ia'"> · via IA</template></span>
+              </li>
+            </ul>
+            <p v-else class="empty-note">Aucune alerte.</p>
+
+            <template v-if="cockpit.nearbyHazards.length">
+              <h3 class="sub-title">Dangers à moins de 3 km</h3>
+              <ul class="rows">
+                <li v-for="h in cockpit.nearbyHazards" :key="h.id">
+                  <div class="row-top">
+                    <span class="row-title">{{ h.type }}</span>
+                    <span v-if="h.inside" class="sev" data-level="attention">vous êtes dans la zone</span>
+                    <span v-else class="ro">{{ distance(h.distanceM).value }}<span class="unit">{{ distance(h.distanceM).unit }} {{ h.direction }}</span></span>
+                  </div>
+                  <p v-if="h.note" class="row-text">{{ h.note }}</p>
+                </li>
+              </ul>
+            </template>
+          </section>
 
           <!-- Constantes -->
           <section class="card" aria-labelledby="vitals-title">
@@ -395,37 +375,39 @@ function needleTransform(deg: number | undefined): string {
             </div>
           </section>
 
-          <!-- Alertes et dangers -->
-          <section class="card" aria-labelledby="alerts-title">
+          <!-- Téléphone -->
+          <section class="card" aria-labelledby="phone-title">
             <div class="card-head">
-              <h2 id="alerts-title" class="card-title">Alertes</h2>
-              <span class="card-meta">{{ alerts.length }} ouverte{{ alerts.length > 1 ? 's' : '' }}</span>
+              <h2 id="phone-title" class="card-title">Ce téléphone</h2>
+              <span class="card-meta">{{ online ? 'réseau présent' : 'sans réseau' }}</span>
             </div>
-            <ul v-if="alerts.length" class="rows">
-              <li v-for="a in alerts" :key="a.id">
-                <div class="row-top">
-                  <span class="row-title">{{ a.title }}</span>
-                  <span class="sev" :data-severity="a.severity">{{ SEVERITY_LABEL[a.severity] }}</span>
-                </div>
-                <p class="row-text">{{ a.message }}</p>
-                <span class="label">{{ clockTime(a.createdAt) }}<template v-if="!a.explorerId"> · à tous</template><template v-if="a.source === 'ia'"> · via IA</template></span>
+            <ul class="toggles">
+              <li>
+                <button type="button" class="toggle-row" role="switch" :aria-checked="shareOn" @click="toggleShare">
+                  <span>
+                    <span class="toggle-label">Partager ma position</span>
+                    <span class="label">
+                      <template v-if="!shareOn">GPS, batterie et détection de chute, toutes les 30 s</template>
+                      <template v-else-if="gpsError">{{ gpsError }}</template>
+                      <template v-else-if="lastSentAt">Dernier envoi {{ ago(isoOf(lastSentAt)) }}</template>
+                      <template v-else>Recherche du GPS…</template>
+                    </span>
+                  </span>
+                  <span class="switch" :data-on="shareOn" aria-hidden="true"><span class="knob" /></span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="toggle-row" role="switch" :aria-checked="voiceOn" :disabled="!canSpeak" @click="toggleVoice">
+                  <span>
+                    <span class="toggle-label">Lire les alertes à voix haute</span>
+                    <span class="label">{{ canSpeak ? 'En français, avec vibration selon la gravité' : 'Synthèse vocale absente sur cet appareil' }}</span>
+                  </span>
+                  <span class="switch" :data-on="voiceOn" aria-hidden="true"><span class="knob" /></span>
+                </button>
               </li>
             </ul>
-            <p v-else class="empty-note">Aucune alerte.</p>
-
-            <template v-if="cockpit.nearbyHazards.length">
-              <h3 class="sub-title">Dangers à moins de 3 km</h3>
-              <ul class="rows">
-                <li v-for="h in cockpit.nearbyHazards" :key="h.id">
-                  <div class="row-top">
-                    <span class="row-title">{{ h.type }}</span>
-                    <span v-if="h.inside" class="sev" data-level="attention">vous êtes dans la zone</span>
-                    <span v-else class="ro">{{ distance(h.distanceM).value }}<span class="unit">{{ distance(h.distanceM).unit }} {{ h.direction }}</span></span>
-                  </div>
-                  <p v-if="h.note" class="row-text">{{ h.note }}</p>
-                </li>
-              </ul>
-            </template>
+            <p v-if="fallDetected" class="sos-note queued">Chute détectée à {{ clockTime(isoOf(fallDetected)) }}, le QG est prévenu.</p>
+            <button v-if="canSpeak && voiceOn" type="button" class="btn" @click="testVoice">Essayer la voix</button>
           </section>
 
           <!-- Météo -->
@@ -514,7 +496,8 @@ function needleTransform(deg: number | undefined): string {
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 14px 20px;
+  min-height: 64px;
+  padding: 12px 20px;
   color: var(--text);
   text-decoration: none;
 }
@@ -549,6 +532,9 @@ function needleTransform(deg: number | undefined): string {
 }
 
 .switch-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   font-size: 13px;
   color: var(--text-2);
   white-space: nowrap;
@@ -599,7 +585,7 @@ function needleTransform(deg: number | undefined): string {
 }
 
 .ro.big {
-  font-size: 40px;
+  font-size: 44px;
   line-height: 1;
   letter-spacing: -0.02em;
 }
@@ -610,33 +596,38 @@ function needleTransform(deg: number | undefined): string {
   letter-spacing: 0;
 }
 
-/* Camp */
+/* Cadran */
 .camp-body {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 32px;
 }
 
-.rose {
-  width: 120px;
-  height: 120px;
+.dial {
+  width: 240px;
+  height: 240px;
   flex: none;
 }
 
-.rose-ring {
-  fill: none;
+.dial-ring {
+  fill: var(--bg);
   stroke: var(--hairline-2);
 }
 
-.rose-ticks line {
+.dial-ticks line {
   stroke: var(--muted);
   stroke-width: 1;
 }
 
-.rose-n {
+.dial-ticks line.major {
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+}
+
+.dial-card {
   fill: var(--text-2);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 13px;
   text-anchor: middle;
 }
 
@@ -647,44 +638,76 @@ function needleTransform(deg: number | undefined): string {
 .hub {
   fill: var(--bg);
   stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.lubber {
+  fill: var(--text);
 }
 
 .camp-readouts {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
-/* Mission */
-.mission-times {
+.pair {
   display: flex;
   flex-wrap: wrap;
   gap: 24px;
-  margin-bottom: 12px;
 }
 
-.critical-left {
-  margin: 12px 0 0;
+/* Urgence */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.actions-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sos-note {
+  margin: 0;
   font-size: 13px;
+  color: var(--text-2);
 }
 
-.checklist {
+.sos-note.queued {
+  color: var(--accent);
+}
+
+.btn.wide {
+  min-height: 52px;
+  font-size: 15px;
+}
+
+/* Réglages du téléphone */
+.toggles {
   list-style: none;
-  margin: 16px 0 0;
+  margin: 0 0 12px;
   padding: 0;
 }
 
-.checklist li + li {
+.toggles li + li {
   border-top: 1px solid var(--hairline);
 }
 
-.check {
+.toggle-row {
   appearance: none;
   width: 100%;
+  min-height: 60px;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
   border: 0;
   background: none;
   color: inherit;
@@ -693,96 +716,44 @@ function needleTransform(deg: number | undefined): string {
   cursor: pointer;
 }
 
-.check:disabled {
-  cursor: progress;
-  opacity: 0.6;
+.toggle-row:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
-.box {
+.toggle-label {
+  display: block;
+}
+
+.switch {
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
   border: 1px solid var(--hairline-2);
-  border-radius: 5px;
-  display: grid;
-  place-items: center;
+  background: var(--bg);
 }
 
-.box[data-done='true'] {
+.knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--muted);
+  transition: transform 160ms var(--ease);
+}
+
+.switch[data-on='true'] {
   border-color: var(--text-2);
   background: var(--surface-2);
 }
 
-.box svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--text);
-  stroke-width: 1.8;
-}
-
-.check-text {
-  min-width: 0;
-}
-
-.check-label {
-  display: block;
-}
-
-.check-label[data-done='true'] {
-  color: var(--muted);
-}
-
-/* Actions */
-.action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.action-row .btn {
-  flex: 1 1 140px;
-  min-height: 48px;
-}
-
-.btn.sos {
-  border-color: rgba(229, 72, 77, 0.6);
-  color: var(--negative);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.btn.sos:hover:not(:disabled) {
-  border-color: var(--negative);
-}
-
-.sos-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.input {
-  min-height: 40px;
-  margin-bottom: 4px;
-  padding: 0 12px;
-  border: 1px solid var(--hairline-2);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-}
-
-.input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.sos-sent {
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: var(--text-2);
+.switch[data-on='true'] .knob {
+  transform: translateX(18px);
+  background: var(--text);
 }
 
 /* État, alertes, météo */
@@ -878,7 +849,7 @@ function needleTransform(deg: number | undefined): string {
   border-top: 1px solid var(--hairline);
 }
 
-/* Téléphone : une colonne, l'urgence juste sous le message principal. */
+/* Téléphone : une colonne, l'urgence et le cap juste sous le message principal. */
 @media (max-width: 860px) {
   .grid {
     display: flex;
@@ -892,10 +863,14 @@ function needleTransform(deg: number | undefined): string {
 
   .actions,
   .vig {
-    order: -2;
+    order: -3;
   }
 
   .camp {
+    order: -2;
+  }
+
+  .alerts {
     order: -1;
   }
 
@@ -903,16 +878,24 @@ function needleTransform(deg: number | undefined): string {
     font-size: 19px;
     line-height: 26px;
   }
-}
 
-@media (max-width: 400px) {
   .camp-body {
+    flex-direction: column;
+    align-items: stretch;
     gap: 20px;
   }
 
-  .rose {
-    width: 96px;
-    height: 96px;
+  .dial {
+    width: min(280px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+    align-self: center;
+  }
+}
+
+@media (max-width: 400px) {
+  .actions {
+    gap: 16px;
   }
 }
 </style>
