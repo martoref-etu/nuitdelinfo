@@ -1,0 +1,9 @@
+.env
+.idea/
+.DS_Store
+
+# Build du frontend copié dans le backend pour être embarqué
+backend/dist/*
+!backend/dist/.gitkeep
+backend/server
+backend/*.exe

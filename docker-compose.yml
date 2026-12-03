@@ -1,0 +1,39 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: nuitdelinfo-app:latest
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      PORT: 8080
+      APP_ENV: production
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+      - traefik.http.routers.nuitdelinfo.rule=Host(`${DOMAIN:-nuitdelinfo.localhost}`)
+      - traefik.http.routers.nuitdelinfo.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.nuitdelinfo.tls=true
+      - traefik.http.routers.nuitdelinfo.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.nuitdelinfo.loadbalancer.server.port=8080
+
+  # Frontend en mode dev (hot reload) : docker compose --profile dev up
+  frontend-dev:
+    profiles: [dev]
+    build: ./frontend
+    environment:
+      API_URL: http://app:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+    networks:
+      - traefik
+
+networks:
+  traefik:
+    name: ${TRAEFIK_NETWORK:-traefik}
+    external: true
