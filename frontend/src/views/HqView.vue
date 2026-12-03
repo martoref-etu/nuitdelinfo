@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onUnmounted, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api, enc, errorMessage } from '@/api/client'
-import type { Alert, Overview, PendingAction, StreamEvent } from '@/api/types'
+import { api, enc, errorMessage, isAbort } from '@/api/client'
+import type { Alert, Hazard, Mission, Overview, PendingAction, StreamEvent, Telemetry } from '@/api/types'
+import TacticalMap from '@/components/TacticalMap.vue'
 import { useLiveData } from '@/composables/useLiveData'
 import { useVisibilityAwareInterval } from '@/composables/useMemoryGuard'
 import {
@@ -16,6 +17,9 @@ import {
   secondsLeft,
 } from '@/utils/format'
 import { RingBuffer } from '@/utils/memory'
+
+// Le simulateur n'est téléchargé que si on l'ouvre.
+const FieldSimulator = defineAsyncComponent(() => import('@/components/FieldSimulator.vue'))
 
 // ---------------------------------------------------------------------------
 // Confirmations demandées par une IA (code à lire à l'utilisateur)
@@ -43,11 +47,72 @@ function scheduleConfirmations(): void {
   }, 400)
 }
 
-// Journal des actions IA : borné, il ne grossit jamais pendant la mission.
+// ---------------------------------------------------------------------------
+// Journal de bord et actions IA : bornés, ils ne grossissent jamais.
+
+interface LogLine {
+  at: string
+  kind: string
+  text: string
+  tone?: 'warning' | 'critical' | 'ai'
+}
+
+const journalRing = new RingBuffer<LogLine>(40)
+const journal = shallowRef<LogLine[]>([])
 const aiRing = new RingBuffer<{ at: string; tool: string; summary: string }>(8)
 const aiLog = shallowRef<{ at: string; tool: string; summary: string }[]>([])
 
+const MISSION_VERB: Record<string, string> = {
+  planifiee: 'planifiée',
+  en_cours: 'démarrée',
+  terminee: 'terminée, retour au camp',
+  annulee: 'annulée',
+}
+
+function describe(e: StreamEvent): LogLine | null {
+  const who = e.explorerId ? nameOf(e.explorerId) : ''
+  switch (e.type) {
+    case 'alert': {
+      const a = e.data as Alert
+      if (a.acknowledgedAt) {
+        return { at: e.at, kind: 'Alerte', text: `Acquittée : ${a.title}${a.acknowledgedBy ? ` (${a.acknowledgedBy})` : ''}` }
+      }
+      return {
+        at: e.at,
+        kind: 'Alerte',
+        text: `${a.title}${who ? ` · ${who}` : ''}`,
+        tone: a.severity === 'critical' ? 'critical' : a.severity === 'warning' ? 'warning' : undefined,
+      }
+    }
+    case 'mission': {
+      const m = e.data as Mission
+      return { at: e.at, kind: 'Mission', text: `${m.title} ${MISSION_VERB[m.status] ?? m.status}${m.createdBy === 'ia' ? ' (par IA)' : ''}` }
+    }
+    case 'hazard': {
+      const h = e.data as Hazard
+      const gone = new Date(h.expiresAt).getTime() <= Date.now()
+      return { at: e.at, kind: 'Danger', text: `${gone ? 'Levé' : 'Signalé'} : ${h.type}${h.source === 'ia' ? ' (par IA)' : ''}`, tone: gone ? undefined : 'warning' }
+    }
+    case 'vigilance_request':
+      return { at: e.at, kind: 'Vigilance', text: `Test demandé à ${who || 'un explorateur'}` }
+    case 'confirmation_request':
+      return { at: e.at, kind: 'IA', text: `Demande une confirmation : ${(e.data as PendingAction).summary}`, tone: 'ai' }
+    case 'ai_action': {
+      const d = e.data as { summary?: string }
+      return { at: e.at, kind: 'IA', text: d.summary ?? 'Action', tone: 'ai' }
+    }
+    default:
+      // Les événements « explorer » (chaque point de télémétrie) noieraient le journal.
+      return null
+  }
+}
+
 function onEvent(e: StreamEvent): boolean | void {
+  const line = describe(e)
+  if (line) {
+    journalRing.push(line)
+    journal.value = journalRing.toArray().reverse()
+  }
   if (e.type === 'confirmation_request') {
     const p = e.data as PendingAction
     confirmations.value = [...confirmations.value.filter((c) => c.id !== p.id), p]
@@ -89,6 +154,10 @@ function countdown(iso: string): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
+function clockSeconds(iso: string): string {
+  return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
 // ---------------------------------------------------------------------------
 // Vue d'ensemble
 
@@ -114,7 +183,51 @@ const explorers = computed(() =>
 
 const counts = computed(() => overview.value?.counts ?? {})
 
+// ---------------------------------------------------------------------------
+// Carte : traces récentes des explorateurs dehors
+
+const selectedId = shallowRef<string | null>(null)
+const traces = shallowRef<ReadonlyMap<string, Telemetry[]>>(new Map())
+const TRACE_POINTS = 80
+const TRACE_MIN_INTERVAL_MS = 8000
+let traceController: AbortController | null = null
+let lastTraceAt = 0
+let traceTimer: number | null = null
+
+async function loadTraces(): Promise<void> {
+  const list = (overview.value?.explorers ?? []).filter((e) => e.position && (e.status === 'en_sortie' || e.id === selectedId.value || e.online))
+  traceController?.abort()
+  const c = new AbortController()
+  traceController = c
+  lastTraceAt = Date.now()
+  try {
+    const entries = await Promise.all(
+      list.map(async (e) => {
+        const points = await api.get<Telemetry[]>(`/api/explorers/${enc(e.id)}/history?limit=${TRACE_POINTS}`, c.signal)
+        return [e.id, points] as const
+      }),
+    )
+    traces.value = new Map(entries)
+  } catch (e) {
+    if (!isAbort(e)) {
+      // La carte garde les traces précédentes.
+    }
+  }
+}
+
+// Les traces suivent la vue d'ensemble, au plus une fois toutes les 8 s.
+watch(overview, () => {
+  if (traceTimer !== null) return
+  const wait = Math.max(0, TRACE_MIN_INTERVAL_MS - (Date.now() - lastTraceAt))
+  traceTimer = window.setTimeout(() => {
+    traceTimer = null
+    void loadTraces()
+  }, wait)
+})
+
+// ---------------------------------------------------------------------------
 // Acquittement
+
 const acking = shallowRef<ReadonlySet<string>>(new Set())
 const ackError = shallowRef<string | null>(null)
 
@@ -135,12 +248,23 @@ async function ack(alert: Alert): Promise<void> {
   }
 }
 
+// Simulateur : monté à la première ouverture puis seulement masqué, pour que
+// les explorateurs simulés continuent de marcher quand on replie le panneau.
+const simOpened = shallowRef(false)
+const simVisible = shallowRef(false)
+function toggleSim(): void {
+  simOpened.value = true
+  simVisible.value = !simVisible.value
+}
+
 onUnmounted(() => {
   confirmController?.abort()
+  traceController?.abort()
   if (confirmDebounce !== null) window.clearTimeout(confirmDebounce)
+  if (traceTimer !== null) window.clearTimeout(traceTimer)
   aiRing.clear()
+  journalRing.clear()
 })
-
 </script>
 
 <template>
@@ -171,13 +295,16 @@ onUnmounted(() => {
           <dd class="ro" :data-level="(counts.danger ?? 0) > 0 ? 'danger' : undefined">{{ counts.danger ?? 0 }}</dd>
         </div>
       </dl>
+      <button type="button" class="btn sim-toggle" :aria-expanded="simVisible" @click="toggleSim">
+        {{ simVisible ? 'Masquer le simulateur' : 'Simulateur de terrain' }}
+      </button>
     </header>
 
     <!-- Confirmations : l'élément qui compte quand une IA attend un humain. -->
     <section v-if="liveConfirmations.length" class="card confirm" aria-labelledby="confirm-title" aria-live="polite">
       <div class="card-head">
-        <h2 id="confirm-title" class="card-title">Confirmation demandée par une IA</h2>
-        <span class="card-meta">Donnez le code à la personne qui pilote l'IA, seulement si l'action est voulue.</span>
+        <h2 id="confirm-title" class="card-title">Une IA demande votre accord</h2>
+        <span class="card-meta">Donnez ce code à la personne qui pilote l'IA, seulement si l'action est voulue.</span>
       </div>
       <ul class="confirm-list">
         <li v-for="c in liveConfirmations" :key="c.id">
@@ -185,15 +312,79 @@ onUnmounted(() => {
           <div class="confirm-text">
             <span>{{ c.summary }}</span>
             <span class="label">
-              <template v-if="c.explorerId">{{ nameOf(c.explorerId) }} · </template>expire dans <span class="ro small">{{ countdown(c.expiresAt) }}</span>
+              <template v-if="c.explorerId">{{ nameOf(c.explorerId) }} · </template>expire dans <span class="ro small">{{ countdown(c.expiresAt) }}</span> · 3 essais
             </span>
           </div>
         </li>
       </ul>
     </section>
 
+    <FieldSimulator
+      v-if="simOpened && overview"
+      v-show="simVisible"
+      :explorers="overview.explorers"
+      :camp="overview.camp"
+    />
+
     <p v-if="!overview && error" class="error-note">Vue d'ensemble indisponible : {{ error }}</p>
     <p v-else-if="!overview" class="empty-note">Chargement de la vue d'ensemble…</p>
+
+    <div v-if="overview" class="top">
+      <!-- Carte tactique -->
+      <section class="card map-card" aria-labelledby="map-title">
+        <div class="card-head">
+          <h2 id="map-title" class="card-title">Carte tactique</h2>
+          <span class="card-meta">{{ overview.camp.lat.toFixed(4) }}, {{ overview.camp.lon.toFixed(4) }} · relief stylisé</span>
+        </div>
+        <TacticalMap
+          :camp="overview.camp"
+          :explorers="overview.explorers"
+          :hazards="overview.hazards"
+          :traces="traces"
+          :selected-id="selectedId"
+          @select="selectedId = $event"
+        />
+      </section>
+
+      <div class="side">
+        <!-- Assistant IA (MCP) -->
+        <section class="card ai" aria-labelledby="ai-title">
+          <div class="card-head">
+            <h2 id="ai-title" class="card-title">Assistant IA</h2>
+            <span class="card-meta mono">MCP · /mcp</span>
+          </div>
+          <ul v-if="aiLog.length" class="rows">
+            <li v-for="(l, i) in aiLog" :key="l.at + i">
+              <div class="row-top">
+                <span class="row-title">{{ l.summary }}</span>
+                <span class="sev mono">{{ clockSeconds(l.at) }}</span>
+              </div>
+              <span class="label mono">{{ l.tool }}</span>
+            </li>
+          </ul>
+          <p v-else class="empty-note">
+            Aucune action d'IA depuis l'ouverture de cet écran. Les assistants branchés sur le serveur MCP
+            apparaissent ici ; démarrer une mission ou acquitter une alerte leur demande un code affiché au QG.
+          </p>
+        </section>
+
+        <!-- Journal de bord -->
+        <section class="card journal" aria-labelledby="journal-title">
+          <div class="card-head">
+            <h2 id="journal-title" class="card-title">Journal de bord</h2>
+            <span class="card-meta">{{ journal.length }} / 40</span>
+          </div>
+          <ol v-if="journal.length" class="log" aria-live="polite">
+            <li v-for="(l, i) in journal" :key="l.at + i" :data-tone="l.tone">
+              <time class="log-time" :datetime="l.at">{{ clockSeconds(l.at) }}</time>
+              <span class="log-kind">{{ l.kind }}</span>
+              <span class="log-text">{{ l.text }}</span>
+            </li>
+          </ol>
+          <p v-else class="empty-note">En écoute. Chaque alerte, mission, danger ou action d'IA s'inscrit ici.</p>
+        </section>
+      </div>
+    </div>
 
     <div v-if="overview" class="grid">
       <!-- Alertes -->
@@ -237,12 +428,13 @@ onUnmounted(() => {
                 <th scope="col">Niveau</th>
                 <th scope="col">Où</th>
                 <th scope="col" class="num">Batterie</th>
+                <th scope="col" class="num">Vigilance</th>
                 <th scope="col" class="num">Camp</th>
                 <th scope="col" class="num">Vu</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="e in explorers" :key="e.id">
+              <tr v-for="e in explorers" :key="e.id" :class="{ picked: e.id === selectedId }">
                 <th scope="row">
                   <RouterLink :to="`/explorateur/${e.id}`" class="name-link">{{ e.name }}</RouterLink>
                   <span v-if="e.role" class="label">{{ e.role }}</span>
@@ -253,6 +445,10 @@ onUnmounted(() => {
                 <td>{{ STATUS_LABEL[e.status] }}<span v-if="!e.online" class="label">hors ligne</span></td>
                 <td class="num">
                   <span v-if="e.battery !== undefined" class="ro">{{ e.battery }}<span class="unit">%</span></span>
+                  <span v-else class="ro none">—</span>
+                </td>
+                <td class="num">
+                  <span v-if="e.vigilance" class="ro">{{ e.vigilance.score }}<span class="unit">/ 100</span></span>
                   <span v-else class="ro none">—</span>
                 </td>
                 <td class="num">
@@ -312,23 +508,6 @@ onUnmounted(() => {
         </ul>
         <p v-else class="empty-note">Aucun danger actif.</p>
       </section>
-
-      <!-- Journal IA -->
-      <section v-if="aiLog.length" class="card ai" aria-labelledby="ai-title">
-        <div class="card-head">
-          <h2 id="ai-title" class="card-title">Actions de l'IA</h2>
-          <span class="card-meta">depuis l'ouverture de cet écran</span>
-        </div>
-        <ul class="rows">
-          <li v-for="(l, i) in aiLog" :key="l.at + i">
-            <div class="row-top">
-              <span class="row-title">{{ l.summary }}</span>
-              <span class="sev">{{ clockTime(l.at) }}</span>
-            </div>
-            <span class="label mono">{{ l.tool }}</span>
-          </li>
-        </ul>
-      </section>
     </div>
   </div>
 </template>
@@ -372,7 +551,7 @@ onUnmounted(() => {
 .counts {
   display: flex;
   gap: 32px;
-  margin: 0;
+  margin: 0 0 0 auto;
 }
 
 .counts dd {
@@ -382,9 +561,13 @@ onUnmounted(() => {
   line-height: 28px;
 }
 
+.mono {
+  font-family: var(--mono);
+}
+
 /* Confirmation IA */
 .confirm {
-  border-color: rgba(240, 160, 48, 0.5);
+  border-color: var(--accent);
 }
 
 .confirm .card-head {
@@ -412,7 +595,7 @@ onUnmounted(() => {
   flex: none;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  font-size: 36px;
+  font-size: 44px;
   line-height: 1;
   letter-spacing: 0.04em;
   color: var(--accent);
@@ -430,7 +613,72 @@ onUnmounted(() => {
   color: var(--text-2);
 }
 
-/* Grille */
+/* Carte et colonne latérale */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 18px;
+  border-top: 1px solid var(--hairline);
+}
+
+.log li:first-child {
+  border-top: 0;
+}
+
+.log-time {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.log-kind {
+  min-width: 64px;
+  color: var(--text-2);
+}
+
+.log-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.log li[data-tone='warning'] .log-text {
+  color: var(--accent);
+}
+
+.log li[data-tone='critical'] .log-text {
+  color: var(--negative);
+}
+
+.log li[data-tone='ai'] .log-kind {
+  color: var(--text);
+}
+
+/* Grille du bas */
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -513,10 +761,6 @@ onUnmounted(() => {
   margin: 4px 0 10px;
 }
 
-.mono {
-  font-family: var(--mono);
-}
-
 /* Tableau des explorateurs */
 .table-wrap {
   overflow-x: auto;
@@ -551,6 +795,11 @@ onUnmounted(() => {
   border-top: 1px solid var(--hairline);
 }
 
+.table tr.picked th:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 10px;
+}
+
 .table .num {
   text-align: right;
 }
@@ -579,6 +828,12 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
+@media (max-width: 1100px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
@@ -590,14 +845,19 @@ onUnmounted(() => {
     width: 100%;
     justify-content: space-between;
     gap: 12px;
+    margin: 0;
   }
 
   .counts dd {
     font-size: 20px;
   }
 
+  .sim-toggle {
+    width: 100%;
+  }
+
   .code {
-    font-size: 30px;
+    font-size: 34px;
   }
 
   .confirm-list li {

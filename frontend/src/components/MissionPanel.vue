@@ -313,6 +313,10 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
   flex-direction: column;
 }
 
+.mission .card-meta {
+  white-space: nowrap;
+}
+
 .times {
   display: flex;
   flex-wrap: wrap;

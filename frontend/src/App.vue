@@ -172,6 +172,7 @@ a:focus-visible {
 .card-meta {
   font-size: 13px;
   color: var(--muted);
+  text-align: right;
 }
 
 /* Valeurs d'afficheur : chiffres en mono, unité en petit. */

@@ -22,6 +22,8 @@ Objectif : garantir que **l'ensemble de l'application (serveur + navigateur)** r
   - `AbortController` sur tous les `fetch` pour annuler les requêtes en vol.
 - **Vues chargées à la demande (vue-router)** : QG, téléphone de l'explorateur et écran mémoire sont trois chunks séparés ; le test de vigilance est un `defineAsyncComponent`. Le téléphone ne télécharge jamais le QG.
 - **Temps réel sobre (`frontend/src/composables/useLiveData.ts`)** : un seul `EventSource` par vue, fermé quand l'onglet est caché puis rouvert avec un rechargement ; les événements déclenchent un rechargement regroupé (400 ms) avec `AbortController`, et un filet de sécurité à 30 s (60 s en mode éco). Le journal des actions IA du QG est un `RingBuffer` de 8 entrées.
+- **Carte tactique sans tuiles** : relief stylisé calculé une fois par carrés marchants (un `<path>` par courbe de niveau), traces tirées de `/history` (80 points, au plus toutes les 8 s). Pas de Leaflet ni d'images.
+- **Hors ligne d'abord** : `public/sw.js` écrit à la main, caches bornés (40 assets, 12 réponses d'API) ; boîte d'envoi `useOutbox` bornée à 40 envois dans `localStorage` (la télémétrie la plus ancienne part en premier, jamais un SOS).
 - **Mode « Ailes Légères » (`data-eco="true"`)** : désactive animations, transitions, ombres et filtres GPU, et réduit la fréquence de polling (12 s au lieu de 4 s). Activé automatiquement sur appareils à faible RAM (`deviceMemory <= 2 Go`) ou `prefers-reduced-motion`.
 
 ## Règles pour l'équipe tout au long de la nuit
