@@ -483,13 +483,12 @@ func (s *Server) confirmThen(ctx context.Context, req *mcp.CallToolRequest, tool
 	}
 
 	id, exp := s.svc.RequestConfirmation(summary, explorerID, exec)
-	return result(map[string]any{
+	return resultWithNote(map[string]any{
 		"status":     "confirmation_requise",
 		"action":     summary,
 		"request_id": id,
 		"expires_at": exp,
-		"consigne":   "Un code à 6 chiffres vient de s'afficher sur l'écran du QG. Demande-le à l'utilisateur (ne l'invente pas), puis appelle confirm_action avec request_id et ce code. Valable 2 minutes, 3 essais.",
-	})
+	}, "un code à 6 chiffres vient de s'afficher sur l'écran du QG. Demande-le à l'utilisateur (ne l'invente pas), puis appelle confirm_action avec request_id et ce code. Valable 2 minutes, 3 essais.")
 }
 
 func supportsElicitation(req *mcp.CallToolRequest) bool {

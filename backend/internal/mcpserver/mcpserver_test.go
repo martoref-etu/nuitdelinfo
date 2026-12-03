@@ -157,6 +157,11 @@ func TestStartMissionNeedsReadinessAndHumanCode(t *testing.T) {
 	if isErr || !strings.Contains(out, "confirmation_requise") {
 		t.Fatalf("confirmation attendue : %s", out)
 	}
+	// La consigne du serveur doit arriver intacte : sans elle, l'IA ne sait
+	// pas qu'il faut demander le code puis appeler confirm_action.
+	if strings.Contains(out, masked) || !strings.Contains(out, "appelle confirm_action") {
+		t.Fatalf("consigne de confirmation masquée ou absente :\n%s", out)
+	}
 	pending := e.svc.ListConfirmations()
 	if len(pending) != 1 {
 		t.Fatalf("%d demandes en attente", len(pending))
