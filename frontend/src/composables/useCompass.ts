@@ -24,6 +24,7 @@ export function useCompass() {
   let pending: number | null = null
   let frame: number | null = null
   let eventName: 'deviceorientationabsolute' | 'deviceorientation' | null = null
+  let mounted = true
 
   function onOrientation(e: Event): void {
     const o = e as OrientationEventIOS
@@ -49,14 +50,15 @@ export function useCompass() {
     if (typeof ctor.requestPermission === 'function') {
       try {
         if ((await ctor.requestPermission()) !== 'granted') {
-          state.value = 'denied'
+          if (mounted) state.value = 'denied'
           return
         }
       } catch {
-        state.value = 'denied'
+        if (mounted) state.value = 'denied'
         return
       }
     }
+    if (!mounted) return
     disable()
     eventName = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'
     window.addEventListener(eventName, onOrientation)
@@ -72,7 +74,10 @@ export function useCompass() {
     if (state.value === 'on') state.value = 'off'
   }
 
-  onUnmounted(disable)
+  onUnmounted(() => {
+    mounted = false
+    disable()
+  })
 
   return { heading, state, enable, disable }
 }

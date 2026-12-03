@@ -35,6 +35,8 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
 
   let watchId: number | null = null
   let timer: number | null = null
+  let initialTimer: number | null = null
+  let runId = 0
   let position: GeolocationPosition | null = null
   let previous: GeolocationPosition | null = null
   let battery: BatteryManagerLike | null = null
@@ -102,6 +104,7 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
 
   async function start(): Promise<void> {
     stop()
+    const myRun = runId
     if ('geolocation' in navigator) {
       watchId = navigator.geolocation.watchPosition(
         (p) => {
@@ -118,8 +121,11 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
       gpsError.value = 'Pas de GPS sur cet appareil'
     }
     try {
-      battery = (await (navigator as NavigatorBattery).getBattery?.()) ?? null
+      const b = (await (navigator as NavigatorBattery).getBattery?.()) ?? null
+      if (myRun !== runId) return
+      battery = b
     } catch {
+      if (myRun !== runId) return
       battery = null
     }
     // iOS : la permission des capteurs se demande sur un geste (le bouton qui active le partage).
@@ -129,17 +135,24 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
     } catch {
       // Pas de détection de chute, le reste fonctionne.
     }
+    if (myRun !== runId) return
     window.addEventListener('devicemotion', onMotion)
     timer = window.setInterval(() => void report(), SEND_MS)
     // Premier envoi dès que le GPS a répondu (ou au bout de 5 s).
-    window.setTimeout(() => void report(), 5000)
+    initialTimer = window.setTimeout(() => {
+      initialTimer = null
+      void report()
+    }, 5000)
   }
 
   function stop(): void {
+    runId++
     if (watchId !== null) navigator.geolocation.clearWatch(watchId)
     watchId = null
     if (timer !== null) window.clearInterval(timer)
     timer = null
+    if (initialTimer !== null) window.clearTimeout(initialTimer)
+    initialTimer = null
     window.removeEventListener('devicemotion', onMotion)
     position = previous = null
     battery = null
