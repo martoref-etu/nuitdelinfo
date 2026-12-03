@@ -5,8 +5,24 @@ deploy:
   stage: deploy
   tags:
     - nuitdelinfo
+  # Runner en executor "docker" : on utilise une image qui contient le client
+  # Docker + le plugin compose, et on pilote le daemon de l'hôte via son socket
+  # (le runner doit monter /var/run/docker.sock dans ses jobs).
+  image: docker:29-cli
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
   rules:
     - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "push"
+  before_script:
+    - |
+      if [ ! -S /var/run/docker.sock ]; then
+        echo "ERREUR : /var/run/docker.sock n'est pas monté dans le job."
+        echo "Ajouter dans /etc/gitlab-runner/config.toml, section [runners.docker] :"
+        echo '  volumes = ["/var/run/docker.sock:/var/run/docker.sock", "/cache"]'
+        exit 1
+      fi
+    - docker version
+    - docker compose version
   script:
     - docker compose -p nuitdelinfo up -d --build --remove-orphans
     - docker image prune -f
