@@ -63,3 +63,14 @@ export function ago(iso: string | undefined, now = Date.now()): string {
 export function secondsLeft(iso: string, now = Date.now()): number {
   return Math.max(0, Math.round((new Date(iso).getTime() - now) / 1000))
 }
+
+/** Catégories de check-list : l'API renvoie des identifiants sans accents. */
+export const CATEGORY_LABEL: Record<string, string> = {
+  alimentation: 'Alimentation',
+  communication: 'Communication',
+  eau: 'Eau',
+  energie: 'Énergie',
+  materiel: 'Matériel',
+  sante: 'Santé',
+  securite: 'Sécurité',
+}

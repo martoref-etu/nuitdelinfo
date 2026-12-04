@@ -97,8 +97,8 @@ onUnmounted(cancel)
   padding: 0;
   border: 0;
   border-radius: 66px;
-  background: var(--surface-2);
-  color: var(--negative);
+  background: var(--negative);
+  color: #fff;
   font: inherit;
   cursor: pointer;
   touch-action: none;
@@ -121,13 +121,13 @@ onUnmounted(cancel)
 
 .ring-track {
   fill: none;
-  stroke: var(--negative-soft);
+  stroke: rgba(255, 255, 255, 0.3);
   stroke-width: 3;
 }
 
 .ring-fill {
   fill: none;
-  stroke: var(--negative);
+  stroke: #fff;
   stroke-width: 6;
   stroke-linecap: round;
 }
@@ -144,11 +144,11 @@ onUnmounted(cancel)
   font-size: 26px;
   line-height: 30px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
 }
 
 .hold-hint {
-  font-size: 12px;
-  color: var(--text-2);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
 }
 </style>

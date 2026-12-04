@@ -163,7 +163,7 @@ onUnmounted(() => {
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -207,7 +207,7 @@ onUnmounted(() => {
 }
 
 .pad-text {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 

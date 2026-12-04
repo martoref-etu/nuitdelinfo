@@ -183,6 +183,13 @@ const explorers = computed(() =>
 
 const counts = computed(() => overview.value?.counts ?? {})
 
+const severityRank = { critical: 0, warning: 1, info: 2 } as Record<string, number>
+const sortedAlerts = computed(() =>
+  [...(overview.value?.openAlerts ?? [])].sort(
+    (a, b) => (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3) || b.createdAt.localeCompare(a.createdAt),
+  ),
+)
+
 // ---------------------------------------------------------------------------
 // Carte : traces récentes des explorateurs dehors
 
@@ -267,52 +274,52 @@ onUnmounted(() => {
 })
 </script>
 
+
 <template>
   <div class="hq">
     <header class="hq-head">
-      <div>
+      <div class="title-block">
         <h1 class="page-title">QG Star Command</h1>
         <p class="page-sub">
-          <span :class="{ stale: !connected }">{{ connected ? 'Flux temps réel actif' : 'Flux temps réel interrompu' }}</span>
-          <template v-if="error"> · <span class="err-inline">dernière mise à jour en échec ({{ error }})</span></template>
+          <span class="live" :data-on="connected" aria-hidden="true" />
+          {{ connected ? 'En direct' : 'Flux interrompu, nouvelle tentative…' }}
+          <template v-if="error"> · <span class="err-inline">mise à jour en échec</span></template>
         </p>
       </div>
       <dl v-if="overview" class="counts">
         <div>
-          <dt class="label">Explorateurs</dt>
+          <dt>Explorateurs</dt>
           <dd class="ro">{{ counts.explorers ?? 0 }}</dd>
         </div>
         <div>
-          <dt class="label">En sortie</dt>
+          <dt>En sortie</dt>
           <dd class="ro">{{ counts.en_sortie ?? 0 }}</dd>
         </div>
         <div>
-          <dt class="label">Alertes ouvertes</dt>
-          <dd class="ro">{{ counts.openAlerts ?? 0 }}</dd>
+          <dt>Alertes</dt>
+          <dd class="ro" :data-level="(counts.openAlerts ?? 0) > 0 ? 'attention' : undefined">{{ counts.openAlerts ?? 0 }}</dd>
         </div>
         <div>
-          <dt class="label">En danger</dt>
+          <dt>En danger</dt>
           <dd class="ro" :data-level="(counts.danger ?? 0) > 0 ? 'danger' : undefined">{{ counts.danger ?? 0 }}</dd>
         </div>
       </dl>
-      <button type="button" class="btn sim-toggle" :aria-expanded="simVisible" @click="toggleSim">
-        {{ simVisible ? 'Masquer le simulateur' : 'Simulateur de terrain' }}
+      <button type="button" class="btn" :aria-expanded="simVisible" @click="toggleSim">
+        {{ simVisible ? 'Fermer le simulateur' : 'Simulateur de terrain' }}
       </button>
     </header>
 
-    <!-- Confirmations : l'élément qui compte quand une IA attend un humain. -->
-    <section v-if="liveConfirmations.length" class="card confirm" aria-labelledby="confirm-title" aria-live="polite">
-      <div class="card-head">
-        <h2 id="confirm-title" class="card-title">Une IA demande votre accord</h2>
-        <span class="card-meta">Donnez ce code à la personne qui pilote l'IA, seulement si l'action est voulue.</span>
-      </div>
+    <!-- Une IA attend un humain : c'est la seule chose qui passe devant tout. -->
+    <section v-if="liveConfirmations.length" class="confirm" aria-labelledby="confirm-title" aria-live="polite">
+      <h2 id="confirm-title" class="confirm-title">Une IA demande votre accord</h2>
       <ul class="confirm-list">
         <li v-for="c in liveConfirmations" :key="c.id">
           <span class="code" :aria-label="`Code ${c.code.split('').join(' ')}`">{{ c.code.slice(0, 3) }}&#8201;{{ c.code.slice(3) }}</span>
           <div class="confirm-text">
-            <span>{{ c.summary }}</span>
+            <span class="confirm-action">{{ c.summary }}</span>
             <span class="label">
-              <template v-if="c.explorerId">{{ nameOf(c.explorerId) }} · </template>expire dans <span class="ro small">{{ countdown(c.expiresAt) }}</span> · 3 essais
+              Donnez ce code à la personne qui pilote l'IA si l'action est voulue
+              · expire dans <span class="ro small">{{ countdown(c.expiresAt) }}</span>
             </span>
           </div>
         </li>
@@ -327,187 +334,166 @@ onUnmounted(() => {
     />
 
     <p v-if="!overview && error" class="error-note">Vue d'ensemble indisponible : {{ error }}</p>
-    <p v-else-if="!overview" class="empty-note">Chargement de la vue d'ensemble…</p>
+    <p v-else-if="!overview" class="empty-note">Chargement…</p>
 
-    <div v-if="overview" class="top">
-      <!-- Carte tactique -->
-      <section class="card map-card" aria-labelledby="map-title">
-        <div class="card-head">
-          <h2 id="map-title" class="card-title">Carte tactique</h2>
-          <span class="card-meta">{{ overview.camp.lat.toFixed(4) }}, {{ overview.camp.lon.toFixed(4) }} · relief stylisé</span>
-        </div>
-        <TacticalMap
-          :camp="overview.camp"
-          :explorers="overview.explorers"
-          :hazards="overview.hazards"
-          :traces="traces"
-          :selected-id="selectedId"
-          @select="selectedId = $event"
-        />
-      </section>
-
-      <div class="side">
-        <!-- Assistant IA (MCP) -->
-        <section class="card ai" aria-labelledby="ai-title">
+    <div v-if="overview" class="layout">
+      <div class="main">
+        <!-- La carte : l'élément fort de l'écran -->
+        <section class="map-panel" aria-labelledby="map-title">
           <div class="card-head">
-            <h2 id="ai-title" class="card-title">Assistant IA</h2>
-            <span class="card-meta mono">MCP · /mcp</span>
+            <h2 id="map-title" class="card-title">Carte tactique</h2>
+            <span class="card-meta mono">{{ overview.camp.lat.toFixed(4) }} N · {{ overview.camp.lon.toFixed(4) }} E</span>
           </div>
+          <TacticalMap
+            :camp="overview.camp"
+            :explorers="overview.explorers"
+            :hazards="overview.hazards"
+            :traces="traces"
+            :selected-id="selectedId"
+            @select="selectedId = $event"
+          />
+        </section>
+
+        <!-- Explorateurs -->
+        <section class="section" aria-labelledby="explorers-title">
+          <div class="card-head">
+            <h2 id="explorers-title" class="card-title">Explorateurs<span class="count">{{ explorers.length }}</span></h2>
+            <span class="card-meta">Cliquez une ligne pour la voir sur la carte</span>
+          </div>
+          <div class="table-wrap">
+            <table v-if="explorers.length" class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Nom</th>
+                  <th scope="col">État</th>
+                  <th scope="col">Où</th>
+                  <th scope="col" class="num">Batterie</th>
+                  <th scope="col" class="num">Vigilance</th>
+                  <th scope="col" class="num">Du camp</th>
+                  <th scope="col" class="num">Dernier signal</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="e in explorers"
+                  :key="e.id"
+                  :class="{ picked: e.id === selectedId }"
+                  @click="selectedId = selectedId === e.id ? null : e.id"
+                >
+                  <th scope="row">
+                    <RouterLink :to="`/explorateur/${e.id}`" class="name-link" @click.stop>{{ e.name }}</RouterLink>
+                    <span v-if="e.role" class="label">{{ e.role }}</span>
+                  </th>
+                  <td :data-level="e.level">
+                    {{ LEVEL_LABEL[e.level] }}<span v-if="e.openAlerts" class="label">{{ e.openAlerts }} alerte{{ e.openAlerts > 1 ? 's' : '' }}</span>
+                  </td>
+                  <td>{{ STATUS_LABEL[e.status] }}<span v-if="!e.online" class="label">hors ligne</span></td>
+                  <td class="num">
+                    <span v-if="e.battery !== undefined" class="ro" :data-level="e.battery < 20 ? 'attention' : undefined">{{ e.battery }}<span class="unit">%</span></span>
+                    <span v-else class="unknown">inconnue</span>
+                  </td>
+                  <td class="num">
+                    <span v-if="e.vigilance" class="ro">{{ e.vigilance.score }}<span class="unit">/ 100</span></span>
+                    <span v-else class="unknown">pas de test</span>
+                  </td>
+                  <td class="num">
+                    <span v-if="e.distanceToCampM !== undefined" class="ro">{{ distance(e.distanceToCampM).value }}<span class="unit">{{ distance(e.distanceToCampM).unit }}</span></span>
+                    <span v-else class="unknown">inconnue</span>
+                  </td>
+                  <td class="num">
+                    <span v-if="e.lastSeenAt" class="seen">{{ ago(e.lastSeenAt, now) }}</span>
+                    <span v-else class="unknown">aucun</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="empty-note">Aucun explorateur enregistré.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- À traiter : ce qui demande une décision, du plus urgent au moins urgent -->
+      <aside class="rail" aria-label="À traiter">
+        <section class="rail-section" aria-labelledby="alerts-title">
+          <h2 id="alerts-title" class="card-title">Alertes<span class="count">{{ overview.openAlerts.length }}</span></h2>
+          <ul v-if="overview.openAlerts.length" class="rows">
+            <li v-for="a in sortedAlerts" :key="a.id" class="alert-row" :data-severity-row="a.severity">
+              <div class="alert-main">
+                <span class="sev" :data-severity="a.severity">{{ SEVERITY_LABEL[a.severity] }} · {{ nameOf(a.explorerId) }}</span>
+                <span class="row-title">{{ a.title }}</span>
+                <p class="row-text">{{ a.message }}</p>
+                <span class="label">{{ clockTime(a.createdAt) }}, {{ ago(a.createdAt, now) }}<template v-if="a.source === 'ia'"> · envoyée par une IA</template></span>
+              </div>
+              <button type="button" class="btn ack" :disabled="acking.has(a.id)" @click="ack(a)">
+                {{ acking.has(a.id) ? 'Envoi…' : 'Acquitter' }}
+              </button>
+            </li>
+          </ul>
+          <p v-else class="empty-note">Rien à signaler</p>
+          <p v-if="ackError" class="error-note">{{ ackError }}</p>
+        </section>
+
+        <section class="rail-section" aria-labelledby="missions-title">
+          <h2 id="missions-title" class="card-title">Sorties en cours<span class="count">{{ overview.activeMissions.length }}</span></h2>
+          <ul v-if="overview.activeMissions.length" class="rows">
+            <li v-for="m in overview.activeMissions" :key="m.id">
+              <div class="row-top">
+                <span class="row-title">{{ nameOf(m.explorerId) }} · {{ m.title }}</span>
+                <span class="ro" :data-level="m.remainingMin < 0 ? 'attention' : undefined">
+                  <template v-if="m.remainingMin < 0">retard </template>{{ duration(m.remainingMin).value }}<span v-if="duration(m.remainingMin).unit" class="unit">{{ duration(m.remainingMin).unit }}</span>
+                </span>
+              </div>
+              <div class="bar" role="progressbar" :aria-valuenow="m.progress" aria-valuemin="0" aria-valuemax="100" :aria-label="`Avancement de ${m.title}`">
+                <div class="bar-fill" :data-late="m.remainingMin < 0" :style="{ transform: `scaleX(${m.progress / 100})` }" />
+              </div>
+              <span class="label">
+                <template v-if="m.expectedReturn">Retour prévu {{ clockTime(m.expectedReturn) }}</template><template v-if="m.forcedStart"> · départ forcé</template><template v-if="m.createdBy === 'ia'"> · planifiée par une IA</template>
+              </span>
+            </li>
+          </ul>
+          <p v-else class="empty-note">Tout le monde est au camp</p>
+        </section>
+
+        <section class="rail-section" aria-labelledby="hazards-title">
+          <h2 id="hazards-title" class="card-title">Dangers<span class="count">{{ overview.hazards.length }}</span></h2>
+          <ul v-if="overview.hazards.length" class="rows">
+            <li v-for="h in overview.hazards" :key="h.id">
+              <div class="row-top">
+                <span class="row-title">{{ h.type }}</span>
+                <span class="ro">{{ distance(h.radiusM).value }}<span class="unit">{{ distance(h.radiusM).unit }} de rayon</span></span>
+              </div>
+              <p v-if="h.note" class="row-text">{{ h.note }}</p>
+              <span class="label">Jusqu'à {{ clockTime(h.expiresAt) }}<template v-if="h.reportedBy"> · signalé par {{ nameOf(h.reportedBy) }}</template><template v-if="h.source === 'ia'"> · par une IA</template></span>
+            </li>
+          </ul>
+          <p v-else class="empty-note">Aucun danger signalé</p>
+        </section>
+
+        <section class="rail-section" aria-labelledby="ai-title">
+          <h2 id="ai-title" class="card-title">Assistant IA<span class="count">MCP</span></h2>
           <ul v-if="aiLog.length" class="rows">
             <li v-for="(l, i) in aiLog" :key="l.at + i">
               <div class="row-top">
                 <span class="row-title">{{ l.summary }}</span>
-                <span class="sev mono">{{ clockSeconds(l.at) }}</span>
+                <time class="log-time" :datetime="l.at">{{ clockSeconds(l.at) }}</time>
               </div>
               <span class="label mono">{{ l.tool }}</span>
             </li>
           </ul>
-          <p v-else class="empty-note">
-            Aucune action d'IA depuis l'ouverture de cet écran. Les assistants branchés sur le serveur MCP
-            apparaissent ici ; démarrer une mission ou acquitter une alerte leur demande un code affiché au QG.
-          </p>
+          <p v-else class="empty-note">Aucune action pour l'instant</p>
         </section>
 
-        <!-- Journal de bord -->
-        <section class="card journal" aria-labelledby="journal-title">
-          <div class="card-head">
-            <h2 id="journal-title" class="card-title">Journal de bord</h2>
-            <span class="card-meta">{{ journal.length }} / 40</span>
-          </div>
+        <section class="rail-section" aria-labelledby="journal-title">
+          <h2 id="journal-title" class="card-title">Journal de bord</h2>
           <ol v-if="journal.length" class="log" aria-live="polite">
             <li v-for="(l, i) in journal" :key="l.at + i" :data-tone="l.tone">
               <time class="log-time" :datetime="l.at">{{ clockSeconds(l.at) }}</time>
-              <span class="log-kind">{{ l.kind }}</span>
-              <span class="log-text">{{ l.text }}</span>
+              <span class="log-text"><span class="log-kind">{{ l.kind }}</span>{{ l.text }}</span>
             </li>
           </ol>
-          <p v-else class="empty-note">En écoute. Chaque alerte, mission, danger ou action d'IA s'inscrit ici.</p>
+          <p v-else class="empty-note">En écoute</p>
         </section>
-      </div>
-    </div>
-
-    <div v-if="overview" class="grid">
-      <!-- Alertes -->
-      <section class="card alerts" aria-labelledby="alerts-title">
-        <div class="card-head">
-          <h2 id="alerts-title" class="card-title">Alertes ouvertes</h2>
-          <span class="card-meta">{{ overview.openAlerts.length }}</span>
-        </div>
-        <ul v-if="overview.openAlerts.length" class="rows">
-          <li v-for="a in overview.openAlerts" :key="a.id" class="alert-row">
-            <div class="alert-main">
-              <div class="row-top">
-                <span class="row-title">{{ a.title }}</span>
-                <span class="sev" :data-severity="a.severity">{{ SEVERITY_LABEL[a.severity] }}</span>
-              </div>
-              <p class="row-text">{{ a.message }}</p>
-              <span class="label">
-                {{ nameOf(a.explorerId) }} · {{ clockTime(a.createdAt) }}, {{ ago(a.createdAt, now) }}<template v-if="a.source === 'ia'"> · via IA</template>
-              </span>
-            </div>
-            <button type="button" class="btn ack" :disabled="acking.has(a.id)" @click="ack(a)">
-              {{ acking.has(a.id) ? 'Envoi…' : 'Acquitter' }}
-            </button>
-          </li>
-        </ul>
-        <p v-else class="empty-note">Aucune alerte ouverte.</p>
-        <p v-if="ackError" class="error-note ack-error">{{ ackError }}</p>
-      </section>
-
-      <!-- Explorateurs -->
-      <section class="card explorers" aria-labelledby="explorers-title">
-        <div class="card-head">
-          <h2 id="explorers-title" class="card-title">Explorateurs</h2>
-          <span class="card-meta">{{ explorers.length }}</span>
-        </div>
-        <div class="table-wrap">
-          <table v-if="explorers.length" class="table">
-            <thead>
-              <tr>
-                <th scope="col">Nom</th>
-                <th scope="col">Niveau</th>
-                <th scope="col">Où</th>
-                <th scope="col" class="num">Batterie</th>
-                <th scope="col" class="num">Vigilance</th>
-                <th scope="col" class="num">Camp</th>
-                <th scope="col" class="num">Vu</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="e in explorers" :key="e.id" :class="{ picked: e.id === selectedId }">
-                <th scope="row">
-                  <RouterLink :to="`/explorateur/${e.id}`" class="name-link">{{ e.name }}</RouterLink>
-                  <span v-if="e.role" class="label">{{ e.role }}</span>
-                </th>
-                <td :data-level="e.level">
-                  {{ LEVEL_LABEL[e.level] }}<span v-if="e.openAlerts" class="label">{{ e.openAlerts }} alerte{{ e.openAlerts > 1 ? 's' : '' }}</span>
-                </td>
-                <td>{{ STATUS_LABEL[e.status] }}<span v-if="!e.online" class="label">hors ligne</span></td>
-                <td class="num">
-                  <span v-if="e.battery !== undefined" class="ro">{{ e.battery }}<span class="unit">%</span></span>
-                  <span v-else class="ro none">—</span>
-                </td>
-                <td class="num">
-                  <span v-if="e.vigilance" class="ro">{{ e.vigilance.score }}<span class="unit">/ 100</span></span>
-                  <span v-else class="ro none">—</span>
-                </td>
-                <td class="num">
-                  <span v-if="e.distanceToCampM !== undefined" class="ro">{{ distance(e.distanceToCampM).value }}<span class="unit">{{ distance(e.distanceToCampM).unit }}</span></span>
-                  <span v-else class="ro none">—</span>
-                </td>
-                <td class="num muted">{{ ago(e.lastSeenAt, now) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-else class="empty-note">Aucun explorateur.</p>
-        </div>
-      </section>
-
-      <!-- Missions -->
-      <section class="card missions" aria-labelledby="missions-title">
-        <div class="card-head">
-          <h2 id="missions-title" class="card-title">Missions en cours</h2>
-          <span class="card-meta">{{ overview.activeMissions.length }}</span>
-        </div>
-        <ul v-if="overview.activeMissions.length" class="rows">
-          <li v-for="m in overview.activeMissions" :key="m.id">
-            <div class="row-top">
-              <span class="row-title">{{ m.title }}</span>
-              <span class="ro" :data-level="m.remainingMin < 0 ? 'attention' : undefined">
-                <template v-if="m.remainingMin < 0">retard </template>{{ duration(m.remainingMin).value }}<span v-if="duration(m.remainingMin).unit" class="unit">{{ duration(m.remainingMin).unit }}</span>
-              </span>
-            </div>
-            <span class="label mission-meta">
-              {{ nameOf(m.explorerId) }} · {{ m.checklist.filter((i) => i.done).length }} / {{ m.checklist.length }} vérifiés<template v-if="m.expectedReturn"> · retour {{ clockTime(m.expectedReturn) }}</template><template v-if="m.forcedStart"> · départ forcé</template><template v-if="m.createdBy === 'ia'"> · planifiée par IA</template>
-            </span>
-            <div class="bar" role="progressbar" :aria-valuenow="m.progress" aria-valuemin="0" aria-valuemax="100" :aria-label="`Avancement de ${m.title}`">
-              <div class="bar-fill" :data-late="m.remainingMin < 0" :style="{ transform: `scaleX(${m.progress / 100})` }" />
-            </div>
-          </li>
-        </ul>
-        <p v-else class="empty-note">Aucune mission en cours.</p>
-      </section>
-
-      <!-- Dangers -->
-      <section class="card hazards" aria-labelledby="hazards-title">
-        <div class="card-head">
-          <h2 id="hazards-title" class="card-title">Dangers signalés</h2>
-          <span class="card-meta">{{ overview.hazards.length }}</span>
-        </div>
-        <ul v-if="overview.hazards.length" class="rows">
-          <li v-for="h in overview.hazards" :key="h.id">
-            <div class="row-top">
-              <span class="row-title">{{ h.type }}</span>
-              <span class="ro">{{ distance(h.radiusM).value }}<span class="unit">{{ distance(h.radiusM).unit }} de rayon</span></span>
-            </div>
-            <p v-if="h.note" class="row-text">{{ h.note }}</p>
-            <span class="label">
-              {{ h.lat.toFixed(4) }}, {{ h.lon.toFixed(4) }} · jusqu'à {{ clockTime(h.expiresAt) }}<template v-if="h.reportedBy"> · {{ nameOf(h.reportedBy) }}</template><template v-if="h.source === 'ia'"> · via IA</template>
-            </span>
-          </li>
-        </ul>
-        <p v-else class="empty-note">Aucun danger actif.</p>
-      </section>
+      </aside>
     </div>
   </div>
 </template>
@@ -516,32 +502,41 @@ onUnmounted(() => {
 .hq {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 .hq-head {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 20px;
+  gap: 24px 40px;
 }
 
 .page-title {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 28px;
+  line-height: 32px;
   font-weight: 500;
 }
 
 .page-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
-.stale {
-  color: var(--accent);
+.live {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.live[data-on='true'] {
+  background: var(--positive);
 }
 
 .err-inline {
@@ -550,28 +545,39 @@ onUnmounted(() => {
 
 .counts {
   display: flex;
-  gap: 32px;
+  gap: 40px;
   margin: 0 0 0 auto;
+}
+
+.counts dt {
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .counts dd {
   display: block;
   margin: 2px 0 0;
-  font-size: 24px;
-  line-height: 28px;
+  font-size: 32px;
+  line-height: 36px;
 }
 
 .mono {
   font-family: var(--mono);
 }
 
-/* Confirmation IA */
+/* Confirmation demandée par une IA */
 .confirm {
-  border-color: var(--accent);
+  padding: 20px 24px;
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  background: var(--surface);
 }
 
-.confirm .card-head {
-  flex-wrap: wrap;
+.confirm-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--accent);
 }
 
 .confirm-list {
@@ -583,8 +589,8 @@ onUnmounted(() => {
 .confirm-list li {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 12px 0;
+  gap: 32px;
+  padding: 8px 0;
 }
 
 .confirm-list li + li {
@@ -595,10 +601,9 @@ onUnmounted(() => {
   flex: none;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  font-size: 44px;
+  font-size: 56px;
   line-height: 1;
-  letter-spacing: 0.04em;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .confirm-text {
@@ -608,87 +613,69 @@ onUnmounted(() => {
   min-width: 0;
 }
 
+.confirm-action {
+  font-size: 18px;
+  line-height: 26px;
+}
+
 .ro.small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-2);
 }
 
-/* Carte et colonne latérale */
-.top {
+/* Mise en page : la carte et les explorateurs à gauche, « à traiter » à droite */
+.layout {
   display: grid;
-  grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 24px;
   align-items: start;
 }
 
-.side {
+.main {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   min-width: 0;
 }
 
-.log {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 360px;
+.map-panel,
+.section,
+.rail {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  min-width: 0;
+}
+
+.map-panel {
+  padding: 20px 20px 16px;
+}
+
+.map-panel .card-head {
+  padding: 0 4px;
+}
+
+.section {
+  padding: 24px;
+}
+
+.rail {
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
 
-.log li {
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  gap: 10px;
-  padding: 6px 0;
-  font-size: 13px;
-  line-height: 18px;
+.rail-section {
+  padding: 20px 24px;
+}
+
+.rail-section + .rail-section {
   border-top: 1px solid var(--hairline);
 }
 
-.log li:first-child {
-  border-top: 0;
-}
-
-.log-time {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.log-kind {
-  min-width: 64px;
-  color: var(--text-2);
-}
-
-.log-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.log li[data-tone='warning'] .log-text {
-  color: var(--accent);
-}
-
-.log li[data-tone='critical'] .log-text {
-  color: var(--negative);
-}
-
-.log li[data-tone='ai'] .log-kind {
-  color: var(--text);
-}
-
-/* Grille du bas */
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.alerts,
-.explorers {
-  grid-column: 1 / -1;
+.rail-section .card-title {
+  margin-bottom: 12px;
 }
 
 .rows {
@@ -721,20 +708,34 @@ onUnmounted(() => {
 }
 
 .row-title {
+  display: block;
   min-width: 0;
-}
-
-.sev {
-  flex: none;
-  font-size: 12px;
-  color: var(--muted);
+  font-weight: 500;
 }
 
 .row-text {
-  margin: 4px 0;
-  font-size: 13px;
+  margin: 2px 0 4px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+.sev {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sev[data-severity='warning'],
+.sev[data-level='attention'] {
+  color: var(--accent);
+}
+
+.sev[data-severity='critical'],
+.sev[data-level='danger'] {
+  color: var(--negative);
+  font-weight: 500;
 }
 
 .alert-row {
@@ -751,32 +752,73 @@ onUnmounted(() => {
 .ack {
   flex: none;
   min-height: 36px;
+  font-size: 14px;
 }
 
-.ack-error {
-  margin-top: 12px;
+.rows .bar {
+  margin: 8px 0 6px;
 }
 
-.mission-meta {
-  margin: 4px 0 10px;
+.log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.log li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.log-time {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.log-kind {
+  margin-right: 8px;
+  color: var(--muted);
+}
+
+.log-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.log li[data-tone='warning'] .log-text {
+  color: var(--accent);
+}
+
+.log li[data-tone='critical'] .log-text {
+  color: var(--negative);
 }
 
 /* Tableau des explorateurs */
 .table-wrap {
   overflow-x: auto;
-  margin: 0 -20px;
-  padding: 0 20px;
 }
 
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
 }
 
 .table th,
 .table td {
-  padding: 10px 16px 10px 0;
+  padding: 12px 16px 12px 0;
   text-align: left;
   vertical-align: top;
   font-weight: 400;
@@ -785,9 +827,17 @@ onUnmounted(() => {
 
 .table thead th {
   padding-top: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline-2);
+}
+
+.table tbody tr {
+  cursor: pointer;
+}
+
+.table tbody tr:hover {
+  background: var(--bg);
 }
 
 .table tbody tr + tr th,
@@ -795,9 +845,20 @@ onUnmounted(() => {
   border-top: 1px solid var(--hairline);
 }
 
-.table tr.picked th:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
-  padding-left: 10px;
+.table tr.picked {
+  background: var(--accent-soft);
+}
+
+.table tr.picked:hover {
+  background: var(--accent-soft);
+}
+
+.table tbody th {
+  padding-left: 8px;
+}
+
+.table thead th:first-child {
+  padding-left: 8px;
 }
 
 .table .num {
@@ -806,7 +867,7 @@ onUnmounted(() => {
 
 .table th:last-child,
 .table td:last-child {
-  padding-right: 0;
+  padding-right: 8px;
 }
 
 .table .label {
@@ -815,6 +876,7 @@ onUnmounted(() => {
 
 .name-link {
   color: var(--text);
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -823,24 +885,37 @@ onUnmounted(() => {
   text-underline-offset: 3px;
 }
 
-.muted {
+.unknown,
+.seen {
+  font-size: 14px;
   color: var(--muted);
-  font-size: 13px;
 }
 
-@media (max-width: 1100px) {
-  .top {
+.seen {
+  color: var(--text-2);
+}
+
+@media (max-width: 1180px) {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@media (max-width: 900px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
+  .rail {
+    position: static;
+    max-height: none;
   }
 }
 
 @media (max-width: 640px) {
+  .hq {
+    gap: 16px;
+  }
+
+  .page-title {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
   .counts {
     width: 100%;
     justify-content: space-between;
@@ -849,15 +924,16 @@ onUnmounted(() => {
   }
 
   .counts dd {
-    font-size: 20px;
+    font-size: 24px;
+    line-height: 28px;
   }
 
-  .sim-toggle {
+  .hq-head .btn {
     width: 100%;
   }
 
   .code {
-    font-size: 34px;
+    font-size: 40px;
   }
 
   .confirm-list li {
@@ -866,18 +942,18 @@ onUnmounted(() => {
     gap: 8px;
   }
 
-  .alert-row {
-    flex-direction: column;
-    gap: 10px;
+  .map-panel {
+    padding: 16px 12px 12px;
   }
 
-  .card {
+  .section,
+  .rail-section {
     padding: 16px;
   }
 
-  .table-wrap {
-    margin: 0 -16px;
-    padding: 0 16px;
+  .alert-row {
+    flex-direction: column;
+    gap: 8px;
   }
 }
 </style>

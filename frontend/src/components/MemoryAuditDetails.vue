@@ -134,7 +134,7 @@ h2 {
 
 h3 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   color: var(--text-2);
 }
@@ -160,7 +160,7 @@ h3 {
 }
 
 dt {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -168,14 +168,14 @@ dd {
   margin: 0;
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text);
   white-space: nowrap;
 }
 
 .unit {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -190,7 +190,7 @@ dd {
 .layer {
   margin: 0 0 4px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -214,7 +214,7 @@ li {
 .impact {
   display: block;
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 

@@ -3,7 +3,7 @@ import { computed, onUnmounted, shallowRef, watch } from 'vue'
 import { ApiError, api, enc, errorMessage, isAbort } from '@/api/client'
 import type { ChecklistItem, Mission, MissionProgress, MissionTemplate, Readiness } from '@/api/types'
 import { useOutbox } from '@/composables/useOutbox'
-import { clockTime, duration } from '@/utils/format'
+import { clockTime, duration, CATEGORY_LABEL } from '@/utils/format'
 
 /**
  * La mission, façon pré-vol d'avion :
@@ -277,7 +277,7 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
           <span class="row-text">
             <span class="row-label" :data-done="isDone(item)">{{ item.label }}</span>
             <span class="label">
-              <template v-if="item.quantity">{{ item.quantity }} · </template>{{ item.category }}<template v-if="item.critical"> · critique</template><template v-if="item.auto && active"> · auto</template>
+              <template v-if="item.quantity">{{ item.quantity }} · </template>{{ CATEGORY_LABEL[item.category] ?? item.category }}<template v-if="item.critical"> · indispensable</template><template v-if="item.auto && active"> · vérifié automatiquement</template>
             </span>
           </span>
           <span class="switch" :data-on="isDone(item)" aria-hidden="true"><span class="knob" /></span>
@@ -344,7 +344,7 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
   border-radius: 10px;
   background: var(--bg);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .lamp {
@@ -374,7 +374,7 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
 
 .summary {
   margin: 12px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -430,7 +430,8 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
   height: 26px;
   border-radius: 13px;
   border: 1px solid var(--hairline-2);
-  background: var(--bg);
+  background: var(--surface-2);
+  transition: background-color 160ms var(--ease);
 }
 
 .knob {
@@ -440,18 +441,18 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
   width: 18px;
   height: 18px;
   border-radius: 9px;
-  background: var(--muted);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   transition: transform 160ms var(--ease);
 }
 
 .switch[data-on='true'] {
-  border-color: var(--text-2);
-  background: var(--surface-2);
+  border-color: var(--text);
+  background: var(--text);
 }
 
 .switch[data-on='true'] .knob {
   transform: translateX(18px);
-  background: var(--text);
 }
 
 .btn.big {
@@ -489,14 +490,14 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
 
 .queued {
   margin: 12px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--accent);
 }
 
 .blockers {
   margin: 12px 0 0;
   padding: 0 0 0 18px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 

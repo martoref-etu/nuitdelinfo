@@ -319,7 +319,7 @@ const status = computed(() => {
 
 .log {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 </style>

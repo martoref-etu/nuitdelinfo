@@ -186,10 +186,10 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   <!-- Choix de l'explorateur -->
   <section v-if="!explorerId" class="picker" aria-labelledby="picker-title">
     <h1 id="picker-title" class="page-title">Quel explorateur ?</h1>
-    <p class="page-sub">Ouvrez cet écran sur le téléphone de l'explorateur.</p>
+    <p class="page-sub">Ouvrez cet écran sur le téléphone de l'explorateur</p>
     <p v-if="pickerError" class="error-note">Liste indisponible : {{ pickerError }}</p>
     <p v-else-if="!explorers" class="empty-note">Chargement…</p>
-    <p v-else-if="explorers.length === 0" class="empty-note">Aucun explorateur enregistré.</p>
+    <p v-else-if="explorers.length === 0" class="empty-note">Aucun explorateur enregistré</p>
     <ul v-else class="picker-list">
       <li v-for="e in explorers" :key="e.id">
         <RouterLink :to="`/explorateur/${e.id}`" class="picker-item">
@@ -206,7 +206,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   <!-- Tableau de bord du téléphone -->
   <div v-else class="cockpit">
     <p v-if="error && !cockpit" class="error-note">Tableau de bord indisponible : {{ error }}</p>
-    <p v-else-if="!cockpit" class="empty-note">Chargement du tableau de bord…</p>
+    <p v-else-if="!cockpit" class="empty-note">Chargement…</p>
 
     <template v-if="cockpit">
       <header class="who">
@@ -218,235 +218,215 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
             <template v-if="queue.length"> · {{ queue.length }} envoi{{ queue.length > 1 ? 's' : '' }} en attente</template>
           </p>
         </div>
-        <RouterLink to="/explorateur" class="switch-link">Changer</RouterLink>
+        <RouterLink to="/explorateur" class="switch-link">Changer d'explorateur</RouterLink>
       </header>
 
-      <section class="headline" :data-level="cockpit.level" aria-live="polite">
-        <span class="label">{{ LEVEL_LABEL[cockpit.level] }}</span>
-        <p class="headline-text">{{ cockpit.headline }}</p>
-        <p v-if="error" class="error-note">Hors ligne, dernier état connu. ({{ error }})</p>
-      </section>
+      <!-- Ce qu'il faut savoir tout de suite, et le geste d'urgence à côté -->
+      <div class="now">
+        <section class="headline" :data-level="cockpit.level" aria-live="polite">
+          <span class="headline-level">{{ LEVEL_LABEL[cockpit.level] }}</span>
+          <p class="headline-text">{{ cockpit.headline.replace(/\.$/, '') }}</p>
+          <p v-if="error" class="error-note">Hors ligne, dernier état connu</p>
+        </section>
+
+        <section class="urgent" aria-label="Urgence et vigilance">
+          <HoldButton label="SOS" :disabled="sosState === 'sending'" @complete="sendSos" />
+          <div class="urgent-side">
+            <p v-if="sosState === 'sent' && sosSentAt" class="sos-note">SOS reçu par le QG à {{ clockTime(sosSentAt) }}</p>
+            <p v-else-if="sosState === 'queued'" class="sos-note queued">Pas de réseau : SOS gardé, renvoyé dès que la liaison revient</p>
+            <p v-else-if="sosState === 'sending'" class="sos-note">Envoi du SOS…</p>
+            <p v-else class="sos-note">Maintenez 2 s pour alerter le QG avec votre position</p>
+            <p v-if="sosError" class="error-note">SOS refusé : {{ sosError }}</p>
+            <button type="button" class="btn" @click="openVigilance">Test de vigilance</button>
+          </div>
+        </section>
+      </div>
+
+      <VigilanceTest
+        v-if="showVigilance"
+        :explorer-id="cockpit.explorer.id"
+        :prompt="vigilancePrompt ?? undefined"
+        @close="showVigilance = false"
+        @done="refresh"
+      />
 
       <div class="grid">
-        <div class="col col-main">
-          <!-- Retour au camp : le grand cadran -->
-          <section class="card camp" aria-labelledby="camp-title">
-            <div class="card-head">
-              <h2 id="camp-title" class="card-title">Retour au camp</h2>
-              <span class="card-meta">{{ heading !== null ? 'boussole du téléphone' : 'cap calculé, nord en haut' }}</span>
-            </div>
-            <div v-if="cockpit.camp.distanceM !== undefined" class="camp-body">
-              <svg class="dial" viewBox="0 0 240 240" role="img" :aria-label="`Camp à ${cockpit.camp.bearingDeg} degrés, ${cockpit.camp.direction}`">
-                <g :transform="`rotate(${dialRotation} 120 120)`">
-                  <circle cx="120" cy="120" r="112" class="dial-ring" />
-                  <g class="dial-ticks">
-                    <line
-                      v-for="t in 72"
-                      :key="t"
-                      x1="120"
-                      y1="10"
-                      x2="120"
-                      :y2="(t - 1) % 18 === 0 ? 26 : (t - 1) % 6 === 0 ? 20 : 15"
-                      :class="{ major: (t - 1) % 6 === 0 }"
-                      :transform="`rotate(${(t - 1) * 5} 120 120)`"
-                    />
-                  </g>
-                  <text v-for="(c, i) in ['N', 'E', 'S', 'O']" :key="c" x="120" y="44" class="dial-card" :transform="`rotate(${i * 90} 120 120)`">{{ c }}</text>
+        <!-- Alertes et dangers -->
+        <section class="card alerts" aria-labelledby="alerts-title">
+          <h2 id="alerts-title" class="card-title">Alertes<span class="count">{{ alerts.length }}</span></h2>
+          <ul v-if="alerts.length" class="rows">
+            <li v-for="a in alerts" :key="a.id">
+              <span class="sev" :data-severity="a.severity">{{ SEVERITY_LABEL[a.severity] }} · {{ clockTime(a.createdAt) }}<template v-if="!a.explorerId"> · à tous</template><template v-if="a.source === 'ia'"> · par une IA</template></span>
+              <span class="row-title">{{ a.title }}</span>
+              <p class="row-text">{{ a.message }}</p>
+            </li>
+          </ul>
+          <p v-else class="empty-note">Rien à signaler</p>
+
+          <template v-if="cockpit.nearbyHazards.length">
+            <h3 class="sub-title">Dangers à moins de 3 km</h3>
+            <ul class="rows">
+              <li v-for="h in cockpit.nearbyHazards" :key="h.id">
+                <div class="row-top">
+                  <span class="row-title">{{ h.type }}</span>
+                  <span v-if="h.inside" class="sev" data-level="danger">Vous êtes dans la zone</span>
+                  <span v-else class="ro">{{ distance(h.distanceM).value }}<span class="unit">{{ distance(h.distanceM).unit }} {{ h.direction }}</span></span>
+                </div>
+                <p v-if="h.note" class="row-text">{{ h.note }}</p>
+              </li>
+            </ul>
+          </template>
+        </section>
+
+        <!-- Retour au camp : le grand cadran -->
+        <section class="card camp" aria-labelledby="camp-title">
+          <div class="card-head">
+            <h2 id="camp-title" class="card-title">Retour au camp</h2>
+            <span class="card-meta">{{ heading !== null ? 'Boussole du téléphone' : 'Nord en haut' }}</span>
+          </div>
+          <div v-if="cockpit.camp.distanceM !== undefined" class="camp-body">
+            <svg class="dial" viewBox="0 0 240 240" role="img" :aria-label="`Camp à ${cockpit.camp.bearingDeg} degrés, ${cockpit.camp.direction}`">
+              <g :transform="`rotate(${dialRotation} 120 120)`">
+                <circle cx="120" cy="120" r="112" class="dial-ring" />
+                <g class="dial-ticks">
+                  <line
+                    v-for="t in 72"
+                    :key="t"
+                    x1="120"
+                    y1="10"
+                    x2="120"
+                    :y2="(t - 1) % 18 === 0 ? 26 : (t - 1) % 6 === 0 ? 20 : 15"
+                    :class="{ major: (t - 1) % 6 === 0 }"
+                    :transform="`rotate(${(t - 1) * 5} 120 120)`"
+                  />
                 </g>
-                <g :transform="`rotate(${needleRotation} 120 120)`">
-                  <path d="M120 40 L131 124 L120 116 L109 124 Z" class="needle" />
-                </g>
-                <circle cx="120" cy="120" r="5" class="hub" />
-                <path d="M120 2 L126 10 L114 10 Z" class="lubber" />
-              </svg>
-              <div class="camp-readouts">
+                <text v-for="(c, i) in ['N', 'E', 'S', 'O']" :key="c" x="120" y="46" class="dial-card" :transform="`rotate(${i * 90} 120 120)`">{{ c }}</text>
+              </g>
+              <g :transform="`rotate(${needleRotation} 120 120)`">
+                <path d="M120 40 L131 124 L120 116 L109 124 Z" class="needle" />
+              </g>
+              <circle cx="120" cy="120" r="5" class="hub" />
+              <path d="M120 2 L126 10 L114 10 Z" class="lubber" />
+            </svg>
+            <div class="camp-readouts">
+              <div>
+                <span class="label">Distance</span>
+                <span class="ro big">{{ distance(cockpit.camp.distanceM).value }}<span class="unit">{{ distance(cockpit.camp.distanceM).unit }}</span></span>
+              </div>
+              <div class="pair">
                 <div>
-                  <span class="label">Distance</span>
-                  <span class="ro big">{{ distance(cockpit.camp.distanceM).value }}<span class="unit">{{ distance(cockpit.camp.distanceM).unit }}</span></span>
+                  <span class="label">Cap</span>
+                  <span class="ro">{{ cockpit.camp.bearingDeg }}<span class="unit">° {{ cockpit.camp.direction }}</span></span>
                 </div>
-                <div class="pair">
-                  <div>
-                    <span class="label">Cap</span>
-                    <span class="ro">{{ cockpit.camp.bearingDeg }}<span class="unit">° {{ cockpit.camp.direction }}</span></span>
-                  </div>
-                  <div v-if="turnHint">
-                    <span class="label">Tourner</span>
-                    <span class="ro">{{ turnHint }}</span>
-                  </div>
+                <div v-if="turnHint">
+                  <span class="label">Tourner</span>
+                  <span class="ro">{{ turnHint }}</span>
                 </div>
-                <button v-if="compassState === 'off'" type="button" class="btn" @click="compass.enable">Activer la boussole</button>
-                <p v-else-if="compassState === 'denied'" class="empty-note">Capteur refusé : cap calculé.</p>
-                <p v-else-if="compassState === 'on' && heading === null" class="empty-note">En attente du magnétomètre…</p>
               </div>
+              <button v-if="compassState === 'off'" type="button" class="btn" @click="compass.enable">Activer la boussole</button>
+              <p v-else-if="compassState === 'denied'" class="empty-note">Capteur refusé, cap calculé</p>
+              <p v-else-if="compassState === 'on' && heading === null" class="empty-note">En attente du magnétomètre…</p>
             </div>
-            <p v-else class="empty-note">Position inconnue : activez le partage de position plus bas.</p>
-          </section>
+          </div>
+          <p v-else class="empty-note">Position inconnue : activez « Partager ma position » en bas de l'écran</p>
+        </section>
 
-          <MissionPanel
-            :explorer-id="cockpit.explorer.id"
-            :active="cockpit.mission ?? null"
-            :refresh-key="refreshKey"
-            @changed="refresh"
-          />
-        </div>
+        <MissionPanel
+          class="mission"
+          :explorer-id="cockpit.explorer.id"
+          :active="cockpit.mission ?? null"
+          :refresh-key="refreshKey"
+          @changed="refresh"
+        />
 
-        <div class="col col-side">
-          <!-- Gestes d'urgence -->
-          <section class="card actions" aria-label="Urgence et vigilance">
-            <HoldButton label="SOS" :disabled="sosState === 'sending'" @complete="sendSos" />
-            <div class="actions-side">
-              <p v-if="sosState === 'sent' && sosSentAt" class="sos-note">SOS reçu par le QG à {{ clockTime(sosSentAt) }}.</p>
-              <p v-else-if="sosState === 'queued'" class="sos-note queued">Pas de réseau : SOS gardé, renvoyé dès que la liaison revient.</p>
-              <p v-else-if="sosState === 'sending'" class="sos-note">Envoi du SOS…</p>
-              <p v-else class="sos-note">Maintenez 2 s pour alerter le QG avec votre position.</p>
-              <p v-if="sosError" class="error-note">SOS refusé : {{ sosError }}</p>
-              <button type="button" class="btn wide" @click="openVigilance">Test de vigilance</button>
+        <!-- Constantes et météo -->
+        <section class="card status" aria-labelledby="vitals-title">
+          <div class="card-head">
+            <h2 id="vitals-title" class="card-title">État</h2>
+            <span class="card-meta">{{ cockpit.explorer.lastSeenAt ? `Signal ${ago(cockpit.explorer.lastSeenAt)}` : 'Aucun signal reçu' }}</span>
+          </div>
+          <dl class="vitals">
+            <div>
+              <dt class="label">Batterie{{ cockpit.explorer.charging ? ', en charge' : '' }}</dt>
+              <dd v-if="cockpit.explorer.battery !== undefined" class="ro" :data-level="cockpit.explorer.battery < 20 ? 'attention' : undefined">{{ cockpit.explorer.battery }}<span class="unit">%</span></dd>
+              <dd v-else class="unknown">Inconnue</dd>
             </div>
-          </section>
-
-          <VigilanceTest
-            v-if="showVigilance"
-            class="vig"
-            :explorer-id="cockpit.explorer.id"
-            :prompt="vigilancePrompt ?? undefined"
-            @close="showVigilance = false"
-            @done="refresh"
-          />
-
-          <!-- Alertes et dangers -->
-          <section class="card alerts" aria-labelledby="alerts-title">
-            <div class="card-head">
-              <h2 id="alerts-title" class="card-title">Alertes</h2>
-              <span class="card-meta">{{ alerts.length }} ouverte{{ alerts.length > 1 ? 's' : '' }}</span>
+            <div>
+              <dt class="label">Pouls</dt>
+              <dd v-if="cockpit.explorer.heartRate !== undefined" class="ro">{{ cockpit.explorer.heartRate }}<span class="unit">bpm</span></dd>
+              <dd v-else class="unknown">Pas de capteur</dd>
             </div>
-            <ul v-if="alerts.length" class="rows">
-              <li v-for="a in alerts" :key="a.id">
-                <div class="row-top">
-                  <span class="row-title">{{ a.title }}</span>
-                  <span class="sev" :data-severity="a.severity">{{ SEVERITY_LABEL[a.severity] }}</span>
-                </div>
-                <p class="row-text">{{ a.message }}</p>
-                <span class="label">{{ clockTime(a.createdAt) }}<template v-if="!a.explorerId"> · à tous</template><template v-if="a.source === 'ia'"> · via IA</template></span>
-              </li>
-            </ul>
-            <p v-else class="empty-note">Aucune alerte.</p>
-
-            <template v-if="cockpit.nearbyHazards.length">
-              <h3 class="sub-title">Dangers à moins de 3 km</h3>
-              <ul class="rows">
-                <li v-for="h in cockpit.nearbyHazards" :key="h.id">
-                  <div class="row-top">
-                    <span class="row-title">{{ h.type }}</span>
-                    <span v-if="h.inside" class="sev" data-level="attention">vous êtes dans la zone</span>
-                    <span v-else class="ro">{{ distance(h.distanceM).value }}<span class="unit">{{ distance(h.distanceM).unit }} {{ h.direction }}</span></span>
-                  </div>
-                  <p v-if="h.note" class="row-text">{{ h.note }}</p>
-                </li>
-              </ul>
-            </template>
-          </section>
-
-          <!-- Constantes -->
-          <section class="card" aria-labelledby="vitals-title">
-            <div class="card-head">
-              <h2 id="vitals-title" class="card-title">État</h2>
-              <span class="card-meta">vu {{ ago(cockpit.explorer.lastSeenAt) }}</span>
+            <div>
+              <dt class="label">Vigilance</dt>
+              <dd v-if="cockpit.explorer.vigilance" class="ro">{{ cockpit.explorer.vigilance.score }}<span class="unit">/ 100</span></dd>
+              <dd v-else class="unknown">Pas encore testée</dd>
             </div>
-            <div class="vitals">
-              <div>
-                <span class="label">Batterie{{ cockpit.explorer.charging ? ' · en charge' : '' }}</span>
-                <span v-if="cockpit.explorer.battery !== undefined" class="ro" :data-level="cockpit.explorer.battery < 20 ? 'attention' : undefined">{{ cockpit.explorer.battery }}<span class="unit">%</span></span>
-                <span v-else class="ro none">—</span>
+            <div>
+              <dt class="label">Activité</dt>
+              <dd v-if="cockpit.explorer.activity" class="value-text">{{ ACTIVITY_LABEL[cockpit.explorer.activity] ?? cockpit.explorer.activity }}</dd>
+              <dd v-else class="unknown">Inconnue</dd>
+            </div>
+          </dl>
+
+          <h3 class="sub-title">Météo<span class="sub-meta">{{ cockpit.weather.source === 'open-meteo' ? 'Open-Meteo' : 'simulation hors ligne' }}</span></h3>
+          <div class="weather-now">
+            <span class="ro big">{{ formatNumber(cockpit.weather.current.temperature) }}<span class="unit">°C</span></span>
+            <span class="weather-desc">{{ cockpit.weather.current.description }}</span>
+          </div>
+          <dl class="vitals">
+            <div>
+              <dt class="label">Vent</dt>
+              <dd class="ro">{{ formatNumber(cockpit.weather.current.windSpeed) }}<span class="unit">km/h</span></dd>
+            </div>
+            <div>
+              <dt class="label">Risque de pluie</dt>
+              <dd class="ro">{{ cockpit.weather.current.precipitationProbability }}<span class="unit">%</span></dd>
+            </div>
+          </dl>
+          <ol v-if="nextHours.length" class="hours" aria-label="Prochaines heures">
+            <li v-for="h in nextHours" :key="h.time">
+              <span class="label">{{ clockTime(h.time) }}</span>
+              <span class="ro">{{ formatNumber(h.temperature) }}<span class="unit">°</span></span>
+            </li>
+          </ol>
+          <ul v-if="cockpit.weather.risks.length" class="rows risks">
+            <li v-for="r in cockpit.weather.risks" :key="r.type + r.at">
+              <div class="row-top">
+                <span class="row-title">{{ r.message }}</span>
+                <span class="sev" :data-severity="r.severity">{{ clockTime(r.at) }}</span>
               </div>
-              <div>
-                <span class="label">Pouls</span>
-                <span v-if="cockpit.explorer.heartRate !== undefined" class="ro">{{ cockpit.explorer.heartRate }}<span class="unit">bpm</span></span>
-                <span v-else class="ro none">—</span>
-              </div>
-              <div>
-                <span class="label">Vigilance</span>
-                <span v-if="cockpit.explorer.vigilance" class="ro">{{ cockpit.explorer.vigilance.score }}<span class="unit">/ 100</span></span>
-                <span v-else class="ro none">—</span>
-              </div>
-              <div>
-                <span class="label">Activité</span>
-                <span class="value-text">{{ cockpit.explorer.activity ? ACTIVITY_LABEL[cockpit.explorer.activity] ?? cockpit.explorer.activity : '—' }}</span>
-              </div>
-            </div>
-          </section>
-
-          <!-- Téléphone -->
-          <section class="card" aria-labelledby="phone-title">
-            <div class="card-head">
-              <h2 id="phone-title" class="card-title">Ce téléphone</h2>
-              <span class="card-meta">{{ online ? 'réseau présent' : 'sans réseau' }}</span>
-            </div>
-            <ul class="toggles">
-              <li>
-                <button type="button" class="toggle-row" role="switch" :aria-checked="shareOn" @click="toggleShare">
-                  <span>
-                    <span class="toggle-label">Partager ma position</span>
-                    <span class="label">
-                      <template v-if="!shareOn">GPS, batterie et détection de chute, toutes les 30 s</template>
-                      <template v-else-if="gpsError">{{ gpsError }}</template>
-                      <template v-else-if="lastSentAt">Dernier envoi {{ ago(isoOf(lastSentAt)) }}</template>
-                      <template v-else>Recherche du GPS…</template>
-                    </span>
-                  </span>
-                  <span class="switch" :data-on="shareOn" aria-hidden="true"><span class="knob" /></span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="toggle-row" role="switch" :aria-checked="voiceOn" :disabled="!canSpeak" @click="toggleVoice">
-                  <span>
-                    <span class="toggle-label">Lire les alertes à voix haute</span>
-                    <span class="label">{{ canSpeak ? 'En français, avec vibration selon la gravité' : 'Synthèse vocale absente sur cet appareil' }}</span>
-                  </span>
-                  <span class="switch" :data-on="voiceOn" aria-hidden="true"><span class="knob" /></span>
-                </button>
-              </li>
-            </ul>
-            <p v-if="fallDetected" class="sos-note queued">Chute détectée à {{ clockTime(isoOf(fallDetected)) }}, le QG est prévenu.</p>
-            <button v-if="canSpeak && voiceOn" type="button" class="btn" @click="testVoice">Essayer la voix</button>
-          </section>
-
-          <!-- Météo -->
-          <section class="card" aria-labelledby="weather-title">
-            <div class="card-head">
-              <h2 id="weather-title" class="card-title">Météo</h2>
-              <span class="card-meta">{{ cockpit.weather.source === 'open-meteo' ? 'Open-Meteo' : 'simulation hors ligne' }}</span>
-            </div>
-            <div class="weather-now">
-              <span class="ro big">{{ formatNumber(cockpit.weather.current.temperature) }}<span class="unit">°C</span></span>
-              <span class="weather-desc">{{ cockpit.weather.current.description }}</span>
-            </div>
-            <div class="vitals">
-              <div>
-                <span class="label">Vent</span>
-                <span class="ro">{{ formatNumber(cockpit.weather.current.windSpeed) }}<span class="unit">km/h</span></span>
-              </div>
-              <div>
-                <span class="label">Pluie</span>
-                <span class="ro">{{ cockpit.weather.current.precipitationProbability }}<span class="unit">%</span></span>
-              </div>
-            </div>
-            <ol v-if="nextHours.length" class="hours" aria-label="Prochaines heures">
-              <li v-for="h in nextHours" :key="h.time">
-                <span class="label">{{ clockTime(h.time) }}</span>
-                <span class="ro">{{ formatNumber(h.temperature) }}<span class="unit">°</span></span>
-              </li>
-            </ol>
-            <ul v-if="cockpit.weather.risks.length" class="rows risks">
-              <li v-for="r in cockpit.weather.risks" :key="r.type + r.at">
-                <div class="row-top">
-                  <span class="row-title">{{ r.message }}</span>
-                  <span class="sev" :data-severity="r.severity">{{ clockTime(r.at) }}</span>
-                </div>
-              </li>
-            </ul>
-          </section>
-        </div>
+            </li>
+          </ul>
+        </section>
       </div>
+
+      <!-- Réglages : utiles, mais jamais au même niveau que l'urgence -->
+      <section class="settings" aria-labelledby="phone-title">
+        <h2 id="phone-title" class="settings-title">Réglages du téléphone<span class="sub-meta">{{ online ? 'réseau présent' : 'sans réseau' }}</span></h2>
+        <div class="toggles">
+          <button type="button" class="toggle-row" role="switch" :aria-checked="shareOn" @click="toggleShare">
+            <span>
+              <span class="toggle-label">Partager ma position</span>
+              <span class="label">
+                <template v-if="!shareOn">GPS, batterie et détection de chute, toutes les 30 s</template>
+                <template v-else-if="gpsError">{{ gpsError }}</template>
+                <template v-else-if="lastSentAt">Dernier envoi {{ ago(isoOf(lastSentAt)) }}</template>
+                <template v-else>Recherche du GPS…</template>
+              </span>
+            </span>
+            <span class="switch" :data-on="shareOn" aria-hidden="true"><span class="knob" /></span>
+          </button>
+          <button type="button" class="toggle-row" role="switch" :aria-checked="voiceOn" :disabled="!canSpeak" @click="toggleVoice">
+            <span>
+              <span class="toggle-label">Lire les alertes à voix haute</span>
+              <span class="label">{{ canSpeak ? 'En français, avec vibration selon la gravité' : 'Synthèse vocale absente sur cet appareil' }}</span>
+            </span>
+            <span class="switch" :data-on="voiceOn" aria-hidden="true"><span class="knob" /></span>
+          </button>
+        </div>
+        <p v-if="fallDetected" class="sos-note queued">Chute détectée à {{ clockTime(isoOf(fallDetected)) }}, le QG est prévenu</p>
+        <button v-if="canSpeak && voiceOn" type="button" class="btn" @click="testVoice">Essayer la voix</button>
+      </section>
     </template>
   </div>
 </template>
@@ -454,14 +434,14 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 <style scoped>
 .page-title {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 28px;
+  line-height: 32px;
   font-weight: 500;
 }
 
 .page-sub {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -485,6 +465,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   border: 1px solid var(--hairline);
   border-radius: 16px;
   background: var(--surface);
+  overflow: hidden;
 }
 
 .picker-list li + li {
@@ -496,24 +477,25 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  min-height: 64px;
+  min-height: 72px;
   padding: 12px 20px;
   color: var(--text);
   text-decoration: none;
+  transition: background-color 160ms var(--ease);
 }
 
-.picker-item:hover .picker-name {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.picker-item:hover {
+  background: var(--bg);
 }
 
 .picker-name {
   display: block;
-  font-size: 15px;
+  font-size: 17px;
+  font-weight: 500;
 }
 
 .level {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-2);
 }
 
@@ -521,7 +503,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 .cockpit {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 .who {
@@ -534,66 +516,114 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 .switch-link {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
-  font-size: 13px;
+  min-height: 44px;
+  font-size: 14px;
   color: var(--text-2);
   white-space: nowrap;
+  text-underline-offset: 3px;
+}
+
+/* Maintenant : l'état en grand, le SOS à portée de pouce */
+.now {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  align-items: stretch;
 }
 
 .headline {
-  padding: 4px 0 4px 16px;
-  border-left: 2px solid var(--hairline-2);
-  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 20px 24px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-left: 6px solid var(--positive);
+  border-radius: 16px;
 }
 
 .headline[data-level='attention'] {
   border-left-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .headline[data-level='danger'] {
   border-left-color: var(--negative);
+  background: var(--negative-soft);
 }
 
-.headline .label {
-  color: inherit;
+.headline-level {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--positive);
 }
 
-.headline[data-level='ok'] .label {
-  color: var(--muted);
+.headline[data-level='attention'] .headline-level {
+  color: var(--accent);
+}
+
+.headline[data-level='danger'] .headline-level {
+  color: var(--negative);
 }
 
 .headline-text {
   margin: 4px 0 0;
-  font-size: 22px;
-  line-height: 30px;
+  font-size: 26px;
+  line-height: 34px;
   color: var(--text);
   text-wrap: balance;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+.urgent {
+  display: flex;
+  align-items: center;
   gap: 20px;
-  align-items: start;
+  padding: 16px 24px 16px 16px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  max-width: 440px;
 }
 
-.col {
+.urgent-side {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
   min-width: 0;
 }
 
+.sos-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.sos-note.queued {
+  color: var(--accent);
+}
+
+/* Grille : alertes et cadran en haut, mission et état en dessous */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
 .ro.big {
-  font-size: 44px;
+  font-size: 48px;
   line-height: 1;
   letter-spacing: -0.02em;
 }
 
 .ro.big .unit {
   margin-left: 6px;
-  font-size: 15px;
+  font-size: 16px;
   letter-spacing: 0;
+}
+
+.alerts .card-title {
+  margin-bottom: 16px;
 }
 
 /* Cadran */
@@ -604,13 +634,13 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 }
 
 .dial {
-  width: 240px;
-  height: 240px;
+  width: 220px;
+  height: 220px;
   flex: none;
 }
 
 .dial-ring {
-  fill: var(--bg);
+  fill: var(--map-bg);
   stroke: var(--hairline-2);
 }
 
@@ -620,14 +650,14 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 }
 
 .dial-ticks line.major {
-  stroke: var(--text-2);
+  stroke: var(--text);
   stroke-width: 1.5;
 }
 
 .dial-card {
-  fill: var(--text-2);
+  fill: var(--text);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 16px;
   text-anchor: middle;
 }
 
@@ -636,7 +666,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 }
 
 .hub {
-  fill: var(--bg);
+  fill: var(--surface);
   stroke: var(--accent);
   stroke-width: 2;
 }
@@ -658,115 +688,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   gap: 24px;
 }
 
-/* Urgence */
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-
-.actions-side {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  flex: 1;
-}
-
-.sos-note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-2);
-}
-
-.sos-note.queued {
-  color: var(--accent);
-}
-
-.btn.wide {
-  min-height: 52px;
-  font-size: 15px;
-}
-
-/* Réglages du téléphone */
-.toggles {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-}
-
-.toggles li + li {
-  border-top: 1px solid var(--hairline);
-}
-
-.toggle-row {
-  appearance: none;
-  width: 100%;
-  min-height: 60px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.toggle-row:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.toggle-label {
-  display: block;
-}
-
-.switch {
-  flex: none;
-  position: relative;
-  width: 44px;
-  height: 26px;
-  border-radius: 13px;
-  border: 1px solid var(--hairline-2);
-  background: var(--bg);
-}
-
-.knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 9px;
-  background: var(--muted);
-  transition: transform 160ms var(--ease);
-}
-
-.switch[data-on='true'] {
-  border-color: var(--text-2);
-  background: var(--surface-2);
-}
-
-.switch[data-on='true'] .knob {
-  transform: translateX(18px);
-  background: var(--text);
-}
-
-/* État, alertes, météo */
-.vitals {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 16px;
-}
-
-.value-text {
-  font-size: 15px;
-}
-
+/* Listes */
 .rows {
   list-style: none;
   margin: 0;
@@ -781,6 +703,10 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   padding-top: 0;
 }
 
+.rows li:last-child {
+  padding-bottom: 0;
+}
+
 .rows li + li {
   border-top: 1px solid var(--hairline);
 }
@@ -793,26 +719,76 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 }
 
 .row-title {
+  display: block;
   min-width: 0;
+  font-weight: 500;
 }
 
 .sev {
-  flex: none;
-  font-size: 12px;
+  display: block;
+  font-size: 13px;
   color: var(--muted);
 }
 
+.sev[data-severity='warning'],
+.sev[data-level='attention'] {
+  color: var(--accent);
+}
+
+.sev[data-severity='critical'],
+.sev[data-level='danger'] {
+  color: var(--negative);
+  font-weight: 500;
+}
+
+.row-top .sev {
+  flex: none;
+}
+
 .row-text {
-  margin: 4px 0;
-  font-size: 13px;
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--text-2);
 }
 
 .sub-title {
-  margin: 20px 0 12px;
-  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 24px 0 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
   font-weight: 500;
-  color: var(--text-2);
+}
+
+.sub-meta {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* État et météo */
+.vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.vitals dd {
+  margin: 2px 0 0;
+}
+
+.value-text {
+  font-size: 16px;
+}
+
+.unknown {
+  font-size: 14px;
+  color: var(--muted);
 }
 
 .weather-now {
@@ -849,34 +825,126 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   border-top: 1px solid var(--hairline);
 }
 
-/* Téléphone : une colonne, l'urgence et le cap juste sous le message principal. */
-@media (max-width: 860px) {
+/* Réglages du téléphone : une section calme, sans carte */
+.settings {
+  padding-top: 24px;
+  border-top: 1px solid var(--hairline-2);
+}
+
+.settings-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+  margin-bottom: 12px;
+}
+
+.toggle-row {
+  appearance: none;
+  width: 100%;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.toggle-label {
+  display: block;
+  font-weight: 500;
+}
+
+.switch {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  border: 1px solid var(--hairline-2);
+  background: var(--surface-2);
+  transition: background-color 160ms var(--ease);
+}
+
+.knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 160ms var(--ease);
+}
+
+.switch[data-on='true'] {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+.switch[data-on='true'] .knob {
+  transform: translateX(18px);
+}
+
+/* Téléphone : une colonne, dans l'ordre de l'urgence */
+@media (max-width: 900px) {
+  .now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .urgent {
+    max-width: none;
+  }
+
   .grid {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .col {
-    display: contents;
+  .toggles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .cockpit {
+    gap: 16px;
   }
 
-  .actions,
-  .vig {
-    order: -3;
+  .page-title {
+    font-size: 24px;
+    line-height: 30px;
   }
 
-  .camp {
-    order: -2;
-  }
-
-  .alerts {
-    order: -1;
+  .headline {
+    padding: 16px 20px;
   }
 
   .headline-text {
-    font-size: 19px;
-    line-height: 26px;
+    font-size: 21px;
+    line-height: 28px;
+  }
+
+  .urgent {
+    padding: 12px 16px 12px 12px;
+    gap: 16px;
   }
 
   .camp-body {
@@ -886,16 +954,19 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   }
 
   .dial {
-    width: min(280px, 100%);
+    width: min(260px, 100%);
     height: auto;
     aspect-ratio: 1;
     align-self: center;
   }
-}
 
-@media (max-width: 400px) {
-  .actions {
-    gap: 16px;
+  .switch-link {
+    font-size: 0;
+  }
+
+  .switch-link::after {
+    content: 'Changer';
+    font-size: 14px;
   }
 }
 </style>

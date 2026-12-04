@@ -238,7 +238,7 @@ h1 {
 
 .sub {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -246,7 +246,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -277,7 +277,7 @@ h1 {
 
 .ro .unit {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -308,7 +308,7 @@ h1 {
 .of {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -352,13 +352,13 @@ h1 {
 .mark {
   width: 1px;
   height: 6px;
-  background: rgba(237, 236, 232, 0.24);
+  background: var(--hairline-2);
 }
 
 .tick-label {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 12px;
   color: var(--muted);
   transform: translateX(-50%);
@@ -370,7 +370,7 @@ h1 {
 
 .err {
   margin: 16px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--negative);
 }
 
@@ -384,13 +384,13 @@ figcaption {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
 .meta {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -413,7 +413,7 @@ figcaption {
   right: calc(100% + 8px);
   top: -6px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -442,7 +442,7 @@ figcaption {
   margin: 0;
   display: grid;
   place-items: center;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -451,7 +451,7 @@ figcaption {
   justify-content: space-between;
   margin: 8px 0 0 40px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 12px;
   color: var(--muted);
 }
@@ -485,7 +485,7 @@ figcaption {
 .row-meta {
   display: block;
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -524,7 +524,7 @@ figcaption {
 
 .switch[aria-checked='true'] .knob {
   transform: translateX(16px);
-  background: #1a1408;
+  background: var(--surface);
 }
 
 .btn {
@@ -539,13 +539,12 @@ figcaption {
   background: var(--surface-2);
   border: 1px solid var(--hairline);
   border-radius: 8px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  cursor: pointer;
+    cursor: pointer;
   transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
 
 .btn:hover {
-  background: #2b2b2a;
+  background: var(--hairline);
 }
 
 .btn:active {

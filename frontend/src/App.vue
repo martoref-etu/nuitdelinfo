@@ -86,21 +86,24 @@ onUnmounted(() => {
 
 <style>
 :root {
-  color-scheme: dark;
-  /* Graphite légèrement chaud : les instruments, la nuit, dans le désert. */
-  --bg: #141414;
-  --surface: #1a1a19;
-  --surface-2: #232322;
-  --hairline: rgba(237, 236, 232, 0.08);
-  --hairline-2: rgba(237, 236, 232, 0.16);
-  --text: #edece8;
-  --text-2: #a3a29d;
-  --muted: #878681;
-  --accent: #f0a030;
-  --positive: #4cc38a;
-  --negative: #e5484d;
-  --accent-soft: rgba(240, 160, 48, 0.16);
-  --negative-soft: rgba(229, 72, 77, 0.6);
+  color-scheme: light;
+  /* Papier de carte topographique : clair, lisible au vidéoprojecteur comme en plein jour. */
+  --bg: #f5f3ee;
+  --surface: #fffefb;
+  --surface-2: #eeebe4;
+  --hairline: rgba(31, 27, 22, 0.1);
+  --hairline-2: rgba(31, 27, 22, 0.2);
+  --text: #1f1b16;
+  --text-2: #544b40;
+  --muted: #6f665b;
+  /* Ambre foncé : lisible aussi comme texte sur le papier (≥ 4,5:1). */
+  --accent: #b25f00;
+  --positive: #15803d;
+  --negative: #c8261d;
+  --accent-soft: rgba(178, 95, 0, 0.1);
+  --negative-soft: rgba(200, 38, 29, 0.08);
+  --map-bg: #f1ebdd;
+  --topo: #9c7046;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -108,6 +111,9 @@ onUnmounted(() => {
 /* Lampe rouge : tout en rouge sur noir, la vision de nuit reste intacte.
    Les voyants se lisent alors par la forme (plein / vide), plus par la couleur. */
 html[data-night='true'] {
+  color-scheme: dark;
+  --map-bg: #050000;
+  --topo: #8c2a1c;
   --bg: #000;
   --surface: #0b0101;
   --surface-2: #170303;
@@ -134,8 +140,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -150,10 +156,11 @@ a:focus-visible {
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: 16px;
-  padding: 20px;
+  padding: 24px;
   min-width: 0;
 }
 
+/* Titre de section : le nom, puis le nombre en petit, jamais de boîte autour. */
 .card-head {
   display: flex;
   justify-content: space-between;
@@ -164,9 +171,17 @@ a:focus-visible {
 
 .card-title {
   margin: 0;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 17px;
+  line-height: 24px;
   font-weight: 500;
+}
+
+.card-title .count {
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .card-meta {
@@ -179,14 +194,14 @@ a:focus-visible {
 .ro {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--text);
   white-space: nowrap;
 }
 
 .ro .unit {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -196,38 +211,54 @@ a:focus-visible {
 
 .label {
   display: block;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--muted);
 }
 
 .empty-note {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
 .error-note {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--negative);
 }
 
 .btn {
   appearance: none;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--hairline-2);
   border-radius: 10px;
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 160ms var(--ease), transform 120ms var(--ease);
 }
 
 .btn:hover:not(:disabled) {
-  border-color: rgba(237, 236, 232, 0.28);
+  background: var(--surface-2);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--text-2);
 }
 
 .btn:disabled {
@@ -247,8 +278,8 @@ a:focus-visible {
 }
 
 .bar {
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--surface-2);
   overflow: hidden;
 }
@@ -286,6 +317,7 @@ html[data-eco='true'] *::after {
   align-items: center;
   gap: 24px;
   padding: 0 32px;
+  background: var(--surface);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -303,7 +335,7 @@ html[data-eco='true'] *::after {
 }
 
 .mission {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -315,9 +347,9 @@ html[data-eco='true'] *::after {
 }
 
 .nav-link {
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-2);
   text-decoration: none;
 }
@@ -338,12 +370,12 @@ html[data-eco='true'] *::after {
   gap: 6px;
   min-height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--hairline-2);
   border-radius: 8px;
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -362,7 +394,7 @@ html[data-eco='true'] *::after {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
   white-space: nowrap;
 }

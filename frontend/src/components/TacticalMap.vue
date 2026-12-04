@@ -30,9 +30,10 @@ function toMeters(lat: number, lon: number): [number, number] {
   return [(lon - props.camp.lon) * mPerDegLon.value, (lat - props.camp.lat) * M_PER_DEG_LAT]
 }
 
-// Rayon affiché : tout le monde tient sur la carte, arrondi pour ne pas sauter à chaque point.
+// Rayon affiché : cadré au plus près pour que tout le monde tienne et reste
+// lisible, arrondi pour ne pas sauter à chaque point.
 const radiusM = computed(() => {
-  let far = 600
+  let far = 120
   for (const e of props.explorers) {
     if (!e.position) continue
     const [x, y] = toMeters(e.position.lat, e.position.lon)
@@ -61,7 +62,7 @@ const terrain = computed(() => makeTerrain(props.camp.lat, props.camp.lon))
 const relief = computed(() => {
   const halfW = W / 2 / scale.value
   const halfH = H / 2 / scale.value
-  const step = radiusM.value <= 1500 ? 6 : radiusM.value <= 5000 ? 12 : 24
+  const step = radiusM.value <= 300 ? 1.5 : radiusM.value <= 700 ? 3 : radiusM.value <= 1500 ? 6 : radiusM.value <= 5000 ? 12 : 24
   return contours(
     terrain.value,
     { minX: -halfW, maxX: halfW, minY: -halfH, maxY: halfH },
@@ -88,14 +89,46 @@ const scaleBar = computed(() => {
   return { w: m * scale.value, label: `${d.value} ${d.unit}` }
 })
 
-const markers = computed(() =>
-  props.explorers
+// Étiquettes : on essaie plusieurs positions autour du point et on garde la
+// première qui ne chevauche ni une autre étiquette ni le camp.
+const LABEL_H = 48
+type Box = { x: number; y: number; w: number; h: number }
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+const markers = computed(() => {
+  const placed: Box[] = [{ x: CX - 12, y: CY - 12, w: 90, h: 40 }]
+  const list = props.explorers
     .filter((e) => e.position)
     .map((e) => {
       const [x, y] = project(e.position!.lat, e.position!.lon)
       return { e, x, y }
-    }),
-)
+    })
+    .sort((a, b) => a.y - b.y)
+  return list.map((m) => {
+    const w = Math.max(m.e.name.length * 13, 120) + 8
+    const candidates: [number, number, 'start' | 'end'][] = [
+      [m.x + 18, m.y - 30, 'start'],
+      [m.x + 18, m.y + 2, 'start'],
+      [m.x - 18 - w, m.y - 30, 'end'],
+      [m.x - 18 - w, m.y + 2, 'end'],
+      [m.x + 18, m.y - 62, 'start'],
+      [m.x + 18, m.y + 34, 'start'],
+      [m.x - 18 - w, m.y - 62, 'end'],
+      [m.x - 18 - w, m.y + 34, 'end'],
+    ]
+    let pick = candidates[0]!
+    for (const c of candidates) {
+      const box = { x: c[0], y: c[1], w, h: LABEL_H }
+      if (!placed.some((p) => overlaps(p, box))) {
+        pick = c
+        break
+      }
+    }
+    placed.push({ x: pick[0], y: pick[1], w, h: LABEL_H })
+    const anchor = pick[2]
+    return { ...m, lx: anchor === 'start' ? pick[0] : pick[0] + w, ly: pick[1], anchor }
+  })
+})
 
 const unplaced = computed(() => props.explorers.filter((e) => !e.position))
 
@@ -176,7 +209,7 @@ const summary = computed(
       <!-- Camp -->
       <g class="camp" aria-hidden="true">
         <rect :x="CX - 6" :y="CY - 6" width="12" height="12" />
-        <text :x="CX + 12" :y="CY + 18" class="camp-label">Camp</text>
+        <text :x="CX + 14" :y="CY + 26" class="camp-label">Camp</text>
       </g>
 
       <!-- Explorateurs -->
@@ -188,11 +221,11 @@ const summary = computed(
         :class="{ selected: m.e.id === selectedId, offline: !m.e.online }"
         @click.stop="toggle(m.e.id)"
       >
-        <circle :cx="m.x" :cy="m.y" r="18" class="hit" />
-        <circle :cx="m.x" :cy="m.y" r="11" class="halo" />
-        <circle :cx="m.x" :cy="m.y" r="5" class="dot" />
-        <text :x="m.x + 16" :y="m.y - 8" class="name">{{ m.e.name }}</text>
-        <text :x="m.x + 16" :y="m.y + 10" class="meta">
+        <circle :cx="m.x" :cy="m.y" r="22" class="hit" />
+        <circle :cx="m.x" :cy="m.y" r="13" class="halo" />
+        <circle :cx="m.x" :cy="m.y" r="7" class="dot" />
+        <text :x="m.lx" :y="m.ly + 20" class="name" :text-anchor="m.anchor">{{ m.e.name }}</text>
+        <text :x="m.lx" :y="m.ly + 42" class="meta" :text-anchor="m.anchor">
           <template v-if="m.e.distanceToCampM !== undefined">{{ distance(m.e.distanceToCampM).value }} {{ distance(m.e.distanceToCampM).unit }}</template>
           <template v-if="m.e.battery !== undefined"> · {{ m.e.battery }} %</template>
           <template v-if="!m.e.online"> · hors ligne</template>
@@ -212,21 +245,7 @@ const summary = computed(
       </g>
     </svg>
 
-    <div class="legend">
-      <span class="label">Choisir sur la carte :</span>
-      <button
-        v-for="e in explorers"
-        :key="e.id"
-        type="button"
-        class="chip"
-        :aria-pressed="e.id === selectedId"
-        :disabled="!e.position"
-        @click="toggle(e.id)"
-      >
-        {{ e.name }}
-      </button>
-      <span v-if="unplaced.length" class="label">· sans position : {{ unplaced.map((e) => e.name).join(', ') }}</span>
-    </div>
+    <p v-if="unplaced.length" class="legend">Sans position : {{ unplaced.map((e) => e.name).join(', ') }}</p>
   </div>
 </template>
 
@@ -234,7 +253,7 @@ const summary = computed(
 .map-wrap {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .map {
@@ -247,25 +266,26 @@ const summary = computed(
 }
 
 .sea {
-  fill: var(--bg);
+  fill: var(--map-bg);
 }
 
 .relief path {
   fill: none;
-  stroke: var(--text);
-  stroke-opacity: 0.07;
+  stroke: var(--topo);
+  stroke-opacity: 0.28;
   stroke-width: 1;
 }
 
 .relief path.index {
-  stroke-opacity: 0.14;
-  stroke-width: 1.4;
+  stroke-opacity: 0.5;
+  stroke-width: 1.5;
 }
 
 .rings line,
 .rings circle {
   fill: none;
-  stroke: var(--hairline-2);
+  stroke: var(--text);
+  stroke-opacity: 0.18;
   stroke-dasharray: 2 6;
 }
 
@@ -276,16 +296,21 @@ const summary = computed(
 .meta,
 .zone-label {
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 18px;
+  fill: var(--text-2);
+}
+
+.ring-label {
   fill: var(--muted);
 }
 
 .zone circle {
   fill: var(--negative);
-  fill-opacity: 0.07;
+  fill-opacity: 0.08;
   stroke: var(--negative);
-  stroke-opacity: 0.6;
-  stroke-dasharray: 5 4;
+  stroke-opacity: 0.7;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
 }
 
 .zone-label {
@@ -296,31 +321,31 @@ const summary = computed(
 .trace {
   fill: none;
   stroke: var(--text-2);
-  stroke-opacity: 0.6;
-  stroke-width: 1.5;
+  stroke-opacity: 0.55;
+  stroke-width: 2;
   stroke-linejoin: round;
 }
 
 .trace.selected {
   stroke: var(--accent);
   stroke-opacity: 1;
-  stroke-width: 2;
+  stroke-width: 3;
 }
 
 .homing line {
   stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 5;
+  stroke-width: 2;
+  stroke-dasharray: 8 6;
 }
 
 .camp rect {
-  fill: var(--bg);
+  fill: var(--surface);
   stroke: var(--text);
-  stroke-width: 2;
+  stroke-width: 2.5;
 }
 
 .camp-label {
-  fill: var(--text-2);
+  fill: var(--text);
 }
 
 .marker {
@@ -332,9 +357,11 @@ const summary = computed(
 }
 
 .halo {
-  fill: none;
+  fill: var(--surface);
+  fill-opacity: 0.7;
   stroke: var(--text);
-  stroke-opacity: 0.35;
+  stroke-opacity: 0.5;
+  stroke-width: 1.5;
 }
 
 .dot {
@@ -342,12 +369,29 @@ const summary = computed(
 }
 
 .name {
-  font-size: 18px;
+  font-size: 24px;
+  font-weight: 500;
   fill: var(--text);
+  paint-order: stroke;
+  stroke: var(--map-bg);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+
+.meta {
+  paint-order: stroke;
+  stroke: var(--map-bg);
+  stroke-width: 6px;
+  stroke-linejoin: round;
 }
 
 .marker[data-level='attention'] .dot {
   fill: var(--accent);
+}
+
+.marker[data-level='attention'] .halo {
+  stroke: var(--accent);
+  stroke-opacity: 1;
 }
 
 .marker[data-level='danger'] .dot {
@@ -356,24 +400,28 @@ const summary = computed(
 
 .marker[data-level='danger'] .halo {
   stroke: var(--negative);
-  stroke-opacity: 0.8;
-  stroke-width: 2;
+  stroke-opacity: 1;
+  stroke-width: 3;
+}
+
+.marker[data-level='danger'] .name {
+  fill: var(--negative);
 }
 
 .marker.selected .halo {
   stroke: var(--accent);
   stroke-opacity: 1;
-  stroke-width: 2;
+  stroke-width: 3;
 }
 
 .marker.offline .dot {
-  fill: var(--bg);
+  fill: var(--surface);
   stroke: var(--muted);
-  stroke-width: 1.5;
+  stroke-width: 2;
 }
 
 .north path {
-  fill: var(--text-2);
+  fill: var(--text);
 }
 
 .north text {
@@ -381,14 +429,15 @@ const summary = computed(
 }
 
 .scalebar line {
-  stroke: var(--text-2);
-  stroke-width: 1.5;
+  stroke: var(--text);
+  stroke-width: 2;
 }
 
 /* Téléphone : la carte est réduite à un tiers, on grossit ce qui doit se lire. */
 @media (max-width: 640px) {
   .name {
-    font-size: 40px;
+    font-size: 44px;
+    stroke-width: 10px;
   }
 
   .meta {
@@ -400,54 +449,27 @@ const summary = computed(
   .north text,
   .camp-label,
   .zone-label {
-    font-size: 30px;
+    font-size: 32px;
   }
 
   .dot {
-    r: 12px;
+    r: 14px;
   }
 
   .halo {
-    r: 24px;
+    r: 26px;
     stroke-width: 3;
   }
 
   .hit {
-    r: 40px;
+    r: 44px;
   }
 }
 
 .legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.legend .label {
-  display: inline;
-}
-
-.chip {
-  appearance: none;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
+  margin: 0;
+  padding: 0 4px;
   font-size: 13px;
-  cursor: pointer;
-}
-
-.chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.chip:disabled {
-  opacity: 0.4;
-  cursor: default;
+  color: var(--muted);
 }
 </style>
