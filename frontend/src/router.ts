@@ -12,6 +12,7 @@ export const router = createRouter({
       component: () => import('@/views/ExplorerView.vue'),
       meta: { title: 'Explorateur' },
     },
+    { path: '/ia', name: 'ia', component: () => import('@/views/AiView.vue'), meta: { title: 'Assistant IA' } },
     { path: '/memoire', name: 'memoire', component: () => import('@/views/MemoryView.vue'), meta: { title: 'Mémoire' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

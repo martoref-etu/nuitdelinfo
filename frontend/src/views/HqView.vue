@@ -190,7 +190,7 @@ const tourSteps: TourStep[] = [
   {
     target: 'ai',
     title: "L'assistant IA",
-    text: "Une IA peut lire la situation et agir via MCP. Pour toute action sensible, elle doit vous demander un code qui s'affiche en haut de cet écran.",
+    text: "Une IA peut lire la situation et agir via MCP. Pour toute action sensible, elle doit vous demander un code qui s'affiche en haut de cet écran. L'onglet Assistant IA explique comment la brancher.",
   },
   {
     target: 'sim',
@@ -517,6 +517,7 @@ onUnmounted(() => {
             </li>
           </ul>
           <p v-else class="empty-note">Aucune action pour l'instant</p>
+          <RouterLink to="/ia" class="more-link">Comment brancher une IA</RouterLink>
         </section>
 
         <section class="rail-section" aria-labelledby="journal-title">
@@ -536,6 +537,16 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-2);
+  text-underline-offset: 3px;
+}
+
 .hq {
   display: flex;
   flex-direction: column;

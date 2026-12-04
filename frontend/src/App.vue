@@ -11,9 +11,10 @@ const route = useRoute()
 
 // Actif selon la route et non selon l'URL : /explorateur/:id garde « Explorateur » allumé.
 const NAV = [
-  { name: 'qg', to: '/', label: 'QG' },
-  { name: 'explorateur', to: '/explorateur', label: 'Explorateur' },
-  { name: 'memoire', to: '/memoire', label: 'Mémoire' },
+  { name: 'qg', to: '/', label: 'QG', short: 'QG' },
+  { name: 'explorateur', to: '/explorateur', label: 'Explorateur', short: 'Explorateur' },
+  { name: 'ia', to: '/ia', label: 'Assistant IA', short: 'IA' },
+  { name: 'memoire', to: '/memoire', label: 'Mémoire', short: 'Mémoire' },
 ] as const
 
 const online = shallowRef<boolean | null>(null)
@@ -55,7 +56,7 @@ onUnmounted(() => {
           :class="{ active: route.name === l.name }"
           :aria-current="route.name === l.name ? 'page' : undefined"
         >
-          {{ l.label }}
+          <span class="nav-long">{{ l.label }}</span><span class="nav-short" aria-hidden="true">{{ l.short }}</span>
         </RouterLink>
       </nav>
       <button v-if="tourAvailable" type="button" class="night" aria-label="Visite guidée" title="Revoir la visite guidée de cet écran" @click="startTour">
@@ -366,6 +367,10 @@ html[data-eco='true'] *::after {
   color: var(--text);
 }
 
+.nav-short {
+  display: none;
+}
+
 .nav-link.active {
   color: var(--text);
   background: var(--surface-2);
@@ -438,6 +443,21 @@ html[data-eco='true'] *::after {
   .link-text,
   .night-text {
     display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .nav-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .nav-short {
+    display: inline;
   }
 }
 

@@ -128,6 +128,10 @@ Limite connue : l'API web n'a pas encore d'authentification. Tant que ce n'est p
 
 Les tests d'intégration du MCP : `cd backend && go test ./internal/mcpserver/`.
 
+Le test de bout en bout contre un serveur qui tourne (authentification, 14 tools, validation, injection, code de confirmation, limite de débit) : `python scripts/mcp_e2e.py http://localhost:8080 <MCP_TOKEN>`.
+
+L'écran **Assistant IA** du site (`/ia`) explique tout cela sans jargon, avec les lignes de configuration prêtes à copier.
+
 ## Déploiement
 
 Le réseau Traefik doit exister (par défaut `proxy`). Variables (dans un `.env` à la racine si besoin) :
