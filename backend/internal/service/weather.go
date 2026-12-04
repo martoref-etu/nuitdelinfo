@@ -16,15 +16,12 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// Weather renvoie la météo et les risques pour une position.
 func (s *Service) Weather(ctx context.Context, lat, lon float64) model.Weather {
 	return s.weather.get(ctx, lat, lon)
 }
 
-// weatherClient interroge Open-Meteo (gratuit, sans clé) et bascule sur une
-// simulation déterministe quand il n'y a pas d'accès Internet.
 type weatherClient struct {
-	mode   string // auto, online, offline
+	mode   string
 	http   *http.Client
 	mu     sync.Mutex
 	cache  map[string]weatherEntry
@@ -54,7 +51,7 @@ func newWeatherClient(mode string) *weatherClient {
 }
 
 func (c *weatherClient) get(ctx context.Context, lat, lon float64) model.Weather {
-	// Cache par zone d'environ 5 km.
+
 	key := fmt.Sprintf("%.2f,%.2f", math.Round(lat*20)/20, math.Round(lon*20)/20)
 	now := time.Now()
 
@@ -158,23 +155,21 @@ func (c *weatherClient) fetchOpenMeteo(ctx context.Context, lat, lon float64) (m
 	return w, nil
 }
 
-// simulateWeather génère une météo plausible et déterministe (hors ligne).
-// Certains jours, un orage arrive quelques heures plus tard : pratique pour la démo.
 func simulateWeather(lat, lon float64, now time.Time) model.Weather {
 	h := fnv.New32a()
 	fmt.Fprintf(h, "%.1f,%.1f,%s", lat, lon, now.UTC().Format("2006-01-02"))
 	seed := h.Sum32()
 	stormAt := -1
 	if seed%2 == 0 {
-		stormAt = 2 + int(seed/2%6) // orage dans 2 à 7 h
+		stormAt = 2 + int(seed/2%6)
 	}
 
 	base := now.UTC().Truncate(time.Hour)
 	w := model.Weather{Source: "simulation", Lat: lat, Lon: lon}
 	for i := 0; i <= 12; i++ {
 		t := base.Add(time.Duration(i) * time.Hour)
-		hour := float64(t.Hour()) + 1 // ~UTC+1
-		// Moyenne saisonnière (~5 °C en janvier, ~25 °C en juillet) + cycle jour/nuit.
+		hour := float64(t.Hour()) + 1
+
 		season := 15 - 10*math.Cos(2*math.Pi*float64(t.YearDay()-15)/365)
 		temp := season + 6*math.Sin((hour-9)/24*2*math.Pi) + float64(seed%5) - 2
 		wind := 12 + 6*math.Sin(hour/5) + float64(seed%7)
@@ -205,7 +200,6 @@ func simulateWeather(lat, lon float64, now time.Time) model.Weather {
 	return w
 }
 
-// detectRisks repère les dangers météo (premier créneau de chaque type).
 func detectRisks(hours []model.WeatherHour) []model.WeatherRisk {
 	risks := []model.WeatherRisk{}
 	seen := map[string]bool{}

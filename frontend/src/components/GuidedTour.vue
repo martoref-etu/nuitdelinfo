@@ -2,11 +2,6 @@
 import { computed, nextTick, onUnmounted, shallowRef, watch } from 'vue'
 import type { TourStep } from '@/composables/useTour'
 
-/**
- * Visite guidée : un halo autour de l'élément présenté, une carte qui explique.
- * Clavier : flèches pour avancer et reculer, Échap pour quitter.
- * Rien ne tourne quand elle est fermée (pas d'écouteur, pas d'image par seconde).
- */
 const props = defineProps<{ steps: readonly TourStep[]; open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -68,7 +63,6 @@ function onKey(e: KeyboardEvent): void {
   else if (e.key === 'ArrowRight') next()
   else if (e.key === 'ArrowLeft') prev()
   else if (e.key === 'Tab' && card.value) {
-    // La carte garde le focus : on ne tabule pas dans la page grisée.
     const items = [...card.value.querySelectorAll<HTMLElement>('button')]
     const i = items.indexOf(document.activeElement as HTMLElement)
     const j = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i + 1) % items.length
@@ -116,7 +110,6 @@ const PAD = 8
 const GAP = 16
 const MARGIN = 12
 
-/** Le halo, borné à l'écran (une grande carte peut dépasser). */
 const halo = computed(() => {
   const r = rect.value
   if (!r) return null
@@ -129,7 +122,6 @@ const halo = computed(() => {
   return { top, left, width: right - left, height: bottom - top }
 })
 
-/** Quatre panneaux sombres autour du halo (un contour géant n'est pas fiable partout). */
 const shades = computed(() => {
   const hl = halo.value
   if (!hl) return []
@@ -142,7 +134,6 @@ const shades = computed(() => {
   ]
 })
 
-/** La carte : sous l'élément, sinon au-dessus, sinon en bas de l'écran. */
 const cardStyle = computed(() => {
   const { w, h } = viewport.value
   const ch = cardH.value
@@ -152,7 +143,6 @@ const cardStyle = computed(() => {
     return w < 640 ? { top, left: `${MARGIN}px`, right: `${MARGIN}px` } : { top, left: `${(w - 380) / 2}px` }
   }
   if (w < 640) {
-    // Téléphone : en haut ou en bas, du côté où l'élément n'est pas.
     const lower = hl.top + hl.height / 2 > h / 2
     return lower ? { top: `${MARGIN}px`, left: `${MARGIN}px`, right: `${MARGIN}px` } : { bottom: `${MARGIN}px`, left: `${MARGIN}px`, right: `${MARGIN}px` }
   }
@@ -167,7 +157,6 @@ const cardStyle = computed(() => {
 <template>
   <Teleport to="body">
     <div v-if="open && step" class="tour">
-      <!-- Capte les clics : la page ne réagit pas pendant la visite. -->
       <div class="catcher" :class="{ dim: !halo }" @click="primary?.focus()" />
       <div v-for="(sh, i) in shades" :key="i" class="shade" :style="sh" aria-hidden="true" />
       <div

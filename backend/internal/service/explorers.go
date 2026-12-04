@@ -10,14 +10,12 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// Niveaux d'état global (feu tricolore du cockpit et du QG).
 const (
 	LevelOK      = "ok"
 	LevelWarning = "attention"
 	LevelDanger  = "danger"
 )
 
-// ExplorerView est un explorateur enrichi d'informations calculées.
 type ExplorerView struct {
 	model.Explorer
 	Level           string `json:"level"`
@@ -26,7 +24,6 @@ type ExplorerView struct {
 	DistanceToCampM *int   `json:"distanceToCampM,omitempty"`
 }
 
-// ListExplorers renvoie tous les explorateurs, triés par nom.
 func (s *Service) ListExplorers() []ExplorerView {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -38,7 +35,6 @@ func (s *Service) ListExplorers() []ExplorerView {
 	return out
 }
 
-// GetExplorer renvoie un explorateur.
 func (s *Service) GetExplorer(id string) (ExplorerView, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -49,7 +45,6 @@ func (s *Service) GetExplorer(id string) (ExplorerView, error) {
 	return s.viewLocked(e), nil
 }
 
-// CreateExplorer enregistre un nouvel explorateur.
 func (s *Service) CreateExplorer(name, role string) model.Explorer {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -66,7 +61,6 @@ func (s *Service) CreateExplorer(name, role string) model.Explorer {
 	return *e
 }
 
-// TelemetryInput est ce que le téléphone envoie périodiquement.
 type TelemetryInput struct {
 	Lat       *float64
 	Lon       *float64
@@ -76,16 +70,14 @@ type TelemetryInput struct {
 	Charging  *bool
 	Activity  string
 	HeartRate *int
-	Fall      bool // le téléphone a détecté une chute probable
+	Fall      bool
 }
 
-// TelemetryResult est renvoyé au téléphone après un envoi de télémétrie.
 type TelemetryResult struct {
 	Explorer  ExplorerView  `json:"explorer"`
 	NewAlerts []model.Alert `json:"newAlerts"`
 }
 
-// IngestTelemetry met à jour l'état de l'explorateur et déclenche les alertes automatiques.
 func (s *Service) IngestTelemetry(id string, in TelemetryInput) (TelemetryResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -172,7 +164,6 @@ func (s *Service) IngestTelemetry(id string, in TelemetryInput) (TelemetryResult
 	return TelemetryResult{Explorer: view, NewAlerts: created}, nil
 }
 
-// History renvoie les derniers échantillons de télémétrie (non persistés).
 func (s *Service) History(id string, limit int) ([]model.Telemetry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -186,15 +177,12 @@ func (s *Service) History(id string, limit int) ([]model.Telemetry, error) {
 	return r.last(limit), nil
 }
 
-// VigilanceResult est le résultat d'un test de réaction.
 type VigilanceResult struct {
 	Vigilance model.Vigilance `json:"vigilance"`
 	Alert     *model.Alert    `json:"alert,omitempty"`
 	Verdict   string          `json:"verdict"`
 }
 
-// RecordVigilance enregistre un test de réaction.
-// Les 3 premiers tests servent à calibrer le temps de référence de l'explorateur.
 func (s *Service) RecordVigilance(id string, reactionMs int, missed bool) (VigilanceResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -254,8 +242,6 @@ func (s *Service) RecordVigilance(id string, reactionMs int, missed bool) (Vigil
 	return res, nil
 }
 
-// vigilanceScore : 100 si la réaction est aussi rapide que la référence,
-// 50 si elle est 1,5 fois plus lente, 0 si elle est 2 fois plus lente.
 func vigilanceScore(reactionMs, baselineMs int) int {
 	if baselineMs <= 0 {
 		return 100
@@ -265,7 +251,6 @@ func vigilanceScore(reactionMs, baselineMs int) int {
 	return int(math.Round(math.Max(0, math.Min(100, score))))
 }
 
-// SOS déclenche une alerte critique immédiate.
 func (s *Service) SOS(id, message string) (model.Alert, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -286,8 +271,6 @@ func (s *Service) SOS(id, message string) (model.Alert, error) {
 	})
 	return *a, nil
 }
-
-// ---------------------------------------------------------------------------
 
 func (s *Service) historyLocked(id string) *ring {
 	r, ok := s.history[id]
@@ -324,13 +307,10 @@ func (s *Service) viewLocked(e *model.Explorer) ExplorerView {
 	return v
 }
 
-// batteryNeeded estime le pourcentage de batterie nécessaire pour tenir
-// la durée donnée (GPS + écran + radio ≈ 10 %/h, plus 15 % de marge).
 func batteryNeeded(d time.Duration) int {
 	return min(100, int(math.Ceil(d.Hours()*10))+15)
 }
 
-// batteryCheckLocked vérifie que la batterie tiendra jusqu'à la fin de la mission en cours.
 func (s *Service) batteryCheckLocked(e *model.Explorer) []model.Alert {
 	if e.Battery == nil || e.Status != model.StatusOut || e.Charging {
 		s.resolveLocked("battery:" + e.ID)
@@ -378,8 +358,6 @@ func humanDuration(d time.Duration) string {
 	}
 }
 
-// FindExplorer retrouve un explorateur par son identifiant ou par son nom
-// (insensible à la casse ; un début de nom suffit s'il est unique).
 func (s *Service) FindExplorer(query string) (ExplorerView, error) {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {

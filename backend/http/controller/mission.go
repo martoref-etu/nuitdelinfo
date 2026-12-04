@@ -11,15 +11,12 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Mission gère les modèles de mission, les missions et leurs check-lists.
 type Mission struct{ base }
 
-// NewMission crée le contrôleur.
 func NewMission(svc *service.Service) *Mission { return &Mission{base{Svc: svc}} }
 
 var missionStatuses = []string{model.MissionPlanned, model.MissionActive, model.MissionCompleted, model.MissionAborted}
 
-// RegisterRoutes enregistre les routes /templates et /missions.
 func (c *Mission) RegisterRoutes(router *goyave.Router) {
 	t := router.Subrouter("/templates")
 	t.Get("/", c.Templates)
@@ -36,12 +33,10 @@ func (c *Mission) RegisterRoutes(router *goyave.Router) {
 	r.Post("/{id}/abort", c.Abort).ValidateBody(c.AbortRules)
 }
 
-// Templates liste les modèles de mission.
 func (c *Mission) Templates(response *goyave.Response, _ *goyave.Request) {
 	response.JSON(http.StatusOK, c.Svc.ListTemplates())
 }
 
-// Template renvoie un modèle de mission.
 func (c *Mission) Template(response *goyave.Response, request *goyave.Request) {
 	t, err := c.Svc.GetTemplate(request.RouteParams["id"])
 	if err != nil {
@@ -51,7 +46,6 @@ func (c *Mission) Template(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, t)
 }
 
-// IndexRules valide les filtres de la liste.
 func (c *Mission) IndexRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: "status", Rules: v.List{v.String(), v.In(missionStatuses)}},
@@ -59,14 +53,12 @@ func (c *Mission) IndexRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Index liste les missions.
 func (c *Mission) Index(response *goyave.Response, request *goyave.Request) {
 	status, _ := request.Query["status"].(string)
 	explorerID, _ := request.Query["explorerId"].(string)
 	response.JSON(http.StatusOK, c.Svc.ListMissions(service.MissionFilter{Status: status, ExplorerID: explorerID}))
 }
 
-// CreateRules valide la création d'une mission.
 func (c *Mission) CreateRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -79,7 +71,6 @@ func (c *Mission) CreateRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Create planifie une mission.
 func (c *Mission) Create(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		TemplateID   string     `json:"templateId"`
@@ -98,7 +89,6 @@ func (c *Mission) Create(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusCreated, m)
 }
 
-// Show renvoie une mission.
 func (c *Mission) Show(response *goyave.Response, request *goyave.Request) {
 	m, err := c.Svc.GetMission(request.RouteParams["id"])
 	if err != nil {
@@ -108,7 +98,6 @@ func (c *Mission) Show(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, m)
 }
 
-// Readiness vérifie si la mission peut démarrer.
 func (c *Mission) Readiness(response *goyave.Response, request *goyave.Request) {
 	r, err := c.Svc.Readiness(request.Context(), request.RouteParams["id"])
 	if err != nil {
@@ -118,7 +107,6 @@ func (c *Mission) Readiness(response *goyave.Response, request *goyave.Request) 
 	response.JSON(http.StatusOK, r)
 }
 
-// UpdateItemRules valide la mise à jour d'un élément de check-list.
 func (c *Mission) UpdateItemRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -127,7 +115,6 @@ func (c *Mission) UpdateItemRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// UpdateItem coche/décoche un élément de la check-list.
 func (c *Mission) UpdateItem(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Done *bool   `json:"done"`
@@ -141,7 +128,6 @@ func (c *Mission) UpdateItem(response *goyave.Response, request *goyave.Request)
 	response.JSON(http.StatusOK, m)
 }
 
-// StartRules valide le démarrage d'une mission.
 func (c *Mission) StartRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Object()}},
@@ -150,7 +136,6 @@ func (c *Mission) StartRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Start démarre la mission (refusé si des points critiques ne sont pas validés, sauf force).
 func (c *Mission) Start(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Force  bool   `json:"force"`
@@ -164,7 +149,6 @@ func (c *Mission) Start(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, map[string]any{"mission": m, "readiness": readiness})
 }
 
-// Complete termine une mission.
 func (c *Mission) Complete(response *goyave.Response, request *goyave.Request) {
 	m, err := c.Svc.CompleteMission(request.RouteParams["id"])
 	if err != nil {
@@ -174,7 +158,6 @@ func (c *Mission) Complete(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, m)
 }
 
-// AbortRules valide l'annulation d'une mission.
 func (c *Mission) AbortRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Object()}},
@@ -182,7 +165,6 @@ func (c *Mission) AbortRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Abort annule une mission.
 func (c *Mission) Abort(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Reason string `json:"reason"`

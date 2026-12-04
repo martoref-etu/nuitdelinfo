@@ -12,7 +12,6 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// ListTemplates renvoie les modèles de mission.
 func (s *Service) ListTemplates() []model.MissionTemplate {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -24,7 +23,6 @@ func (s *Service) ListTemplates() []model.MissionTemplate {
 	return out
 }
 
-// GetTemplate renvoie un modèle de mission.
 func (s *Service) GetTemplate(id string) (model.MissionTemplate, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -35,13 +33,11 @@ func (s *Service) GetTemplate(id string) (model.MissionTemplate, error) {
 	return *t, nil
 }
 
-// MissionFilter filtre la liste des missions.
 type MissionFilter struct {
 	Status     string
 	ExplorerID string
 }
 
-// ListMissions renvoie les missions, les plus récentes d'abord.
 func (s *Service) ListMissions(f MissionFilter) []model.Mission {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -56,7 +52,6 @@ func (s *Service) ListMissions(f MissionFilter) []model.Mission {
 	return out
 }
 
-// GetMission renvoie une mission.
 func (s *Service) GetMission(id string) (model.Mission, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -67,19 +62,16 @@ func (s *Service) GetMission(id string) (model.Mission, error) {
 	return m.Clone(), nil
 }
 
-// CreateMissionInput décrit une mission à planifier.
 type CreateMissionInput struct {
 	TemplateID   string
 	ExplorerID   string
 	Title        string
-	DurationMin  int // 0 = durée par défaut du modèle
-	Difficulty   int // 0 = difficulté par défaut du modèle
+	DurationMin  int
+	Difficulty   int
 	PlannedStart *time.Time
-	CreatedBy    string // "ia" si planifiée via le serveur MCP
+	CreatedBy    string
 }
 
-// CreateMission planifie une mission et génère sa check-list,
-// adaptée à la durée et à la difficulté.
 func (s *Service) CreateMission(in CreateMissionInput) (model.Mission, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -114,7 +106,6 @@ func (s *Service) CreateMission(in CreateMissionInput) (model.Mission, error) {
 	return m.Clone(), nil
 }
 
-// UpdateChecklistItem coche/décoche un élément ou y ajoute une note.
 func (s *Service) UpdateChecklistItem(missionID, itemID string, done *bool, note *string) (model.Mission, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -145,7 +136,6 @@ func (s *Service) UpdateChecklistItem(missionID, itemID string, done *bool, note
 	return m.Clone(), nil
 }
 
-// CheckResult est le résultat d'une vérification avant départ.
 type CheckResult struct {
 	ItemID   string `json:"itemId"`
 	Label    string `json:"label"`
@@ -155,7 +145,6 @@ type CheckResult struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
-// Readiness indique si une mission peut démarrer.
 type Readiness struct {
 	MissionID string        `json:"missionId"`
 	Ready     bool          `json:"ready"`
@@ -165,8 +154,6 @@ type Readiness struct {
 	Checks    []CheckResult `json:"checks"`
 }
 
-// Readiness vérifie la check-list : éléments cochés à la main et vérifications
-// automatiques (batterie, GPS, réseau, météo, vigilance).
 func (s *Service) Readiness(ctx context.Context, missionID string) (Readiness, error) {
 	s.mu.RLock()
 	m, ok := s.st.Missions[missionID]
@@ -187,7 +174,6 @@ func (s *Service) Readiness(ctx context.Context, missionID string) (Readiness, e
 	}
 	end := start.Add(time.Duration(mission.DurationMin) * time.Minute)
 
-	// La météo peut nécessiter un appel réseau : on la récupère hors du verrou.
 	var weather *model.Weather
 	if slices.ContainsFunc(mission.Checklist, func(it model.ChecklistItem) bool { return it.Auto == model.AutoWeather }) {
 		lat, lon := s.cfg.CampLat, s.cfg.CampLon
@@ -232,7 +218,6 @@ func (s *Service) Readiness(ctx context.Context, missionID string) (Readiness, e
 	return r, nil
 }
 
-// autoCheck évalue une vérification automatique. known=false si les données manquent.
 func (s *Service) autoCheck(kind string, e model.Explorer, w *model.Weather, start, end time.Time, durationMin int) (ok bool, detail string, known bool) {
 	now := s.now()
 	switch kind {
@@ -289,9 +274,6 @@ func (s *Service) autoCheck(kind string, e model.Explorer, w *model.Weather, sta
 	return false, "vérification inconnue", false
 }
 
-// StartMission démarre une mission. Si des points critiques ne sont pas validés,
-// le départ est refusé, sauf avec force=true et une raison (une alerte est alors
-// envoyée au QG).
 func (s *Service) StartMission(ctx context.Context, id string, force bool, reason string) (model.Mission, *Readiness, error) {
 	r, err := s.Readiness(ctx, id)
 	if err != nil {
@@ -328,7 +310,7 @@ func (s *Service) StartMission(ctx context.Context, id string, force bool, reaso
 	m.StartedAt = ptr(now)
 	m.ExpectedReturn = ptr(now.Add(time.Duration(m.DurationMin) * time.Minute))
 	m.ForcedStart = !r.Ready
-	// Les vérifications automatiques réussies sont cochées.
+
 	for i := range m.Checklist {
 		for _, c := range r.Checks {
 			if c.ItemID == m.Checklist[i].ID && c.OK && !m.Checklist[i].Done {
@@ -360,12 +342,10 @@ func (s *Service) StartMission(ctx context.Context, id string, force bool, reaso
 	return m.Clone(), &r, nil
 }
 
-// CompleteMission termine une mission (retour au camp).
 func (s *Service) CompleteMission(id string) (model.Mission, error) {
 	return s.endMission(id, model.MissionCompleted, "")
 }
 
-// AbortMission annule une mission planifiée ou en cours.
 func (s *Service) AbortMission(id, reason string) (model.Mission, error) {
 	return s.endMission(id, model.MissionAborted, reason)
 }
@@ -408,11 +388,8 @@ func (s *Service) endMission(id, status, reason string) (model.Mission, error) {
 	return m.Clone(), nil
 }
 
-// ---------------------------------------------------------------------------
-
 var difficultyFactor = map[int]float64{1: 1, 2: 1.25, 3: 1.5}
 
-// buildChecklist génère la check-list d'une mission à partir de son modèle.
 func buildChecklist(t *model.MissionTemplate, durationMin, difficulty int) []model.ChecklistItem {
 	items := []model.ChecklistItem{}
 	for _, ti := range t.Items {
@@ -429,7 +406,7 @@ func buildChecklist(t *model.MissionTemplate, durationMin, difficulty int) []mod
 		if ti.PerHour > 0 {
 			q := ti.PerHour * float64(durationMin) / 60 * difficultyFactor[difficulty]
 			if ti.Unit == "L" {
-				q = math.Ceil(q*2) / 2 // au demi-litre supérieur
+				q = math.Ceil(q*2) / 2
 			} else {
 				q = math.Ceil(q)
 			}

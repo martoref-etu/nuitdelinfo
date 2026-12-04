@@ -8,13 +8,6 @@ interface OrientationCtor {
   requestPermission?: () => Promise<'granted' | 'denied'>
 }
 
-/**
- * Cap du téléphone (0 = nord) lu sur le magnétomètre.
- * - Android : `deviceorientationabsolute` (alpha absolu), iOS : `webkitCompassHeading`.
- * - iOS exige une permission demandée sur un geste : `enable()` est appelé par un bouton.
- * - Sans capteur, `heading` reste null et la vue affiche le cap calculé (nord en haut).
- * Les mises à jour sont limitées à une par image et aux variations d'au moins 2°.
- */
 export function useCompass() {
   const heading = shallowRef<number | null>(null)
   const state = shallowRef<'off' | 'on' | 'denied' | 'unsupported'>(
@@ -74,7 +67,6 @@ export function useCompass() {
     if (state.value === 'on') state.value = 'off'
   }
 
-  // Onglet caché : le capteur est coupé (il tourne à 60 Hz), puis rallumé au retour.
   let resumeOnShow = false
   function onVisibility(): void {
     if (document.hidden) {

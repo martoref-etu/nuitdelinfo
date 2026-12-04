@@ -1,5 +1,3 @@
-// Package controller contient les contrôleurs HTTP de l'API REST.
-// Ils ne font que valider les entrées et appeler la couche service.
 package controller
 
 import (
@@ -12,13 +10,11 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// base est embarqué par tous les contrôleurs.
 type base struct {
 	goyave.Component
 	Svc *service.Service
 }
 
-// renderError traduit une erreur métier en réponse HTTP JSON.
 func renderError(response *goyave.Response, err error) {
 	var se *service.Error
 	if !errors.As(err, &se) {
@@ -41,7 +37,6 @@ func renderError(response *goyave.Response, err error) {
 	response.JSON(code, body)
 }
 
-// bind convertit les données validées de la requête dans un DTO.
 func bind[T any](request *goyave.Request) T {
 	if request.Data == nil {
 		var zero T

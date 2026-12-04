@@ -1,8 +1,3 @@
-// Package service contient toute la logique métier de l'assistant de l'explorateur.
-//
-// Elle est utilisée à la fois par l'API HTTP (contrôleurs Goyave) et par le
-// serveur MCP : les deux passent par les mêmes méthodes, donc les mêmes
-// vérifications.
 package service
 
 import (
@@ -21,19 +16,17 @@ import (
 	"nuitdelinfo/backend/internal/store"
 )
 
-// Config de la couche métier.
 type Config struct {
-	DataFile    string  // chemin du fichier JSON de persistance
-	CampLat     float64 // position du camp de base
+	DataFile    string
+	CampLat     float64
 	CampLon     float64
-	WeatherMode string // auto (Open-Meteo puis simulation), online, offline
-	SeedDemo    bool   // créer des explorateurs de démo au premier démarrage
+	WeatherMode string
+	SeedDemo    bool
 }
 
-// Limites mémoire : tout est borné pour que la RAM ne grossisse pas avec le temps.
 const (
 	maxAlerts          = 500
-	maxHistoryPerUser  = 360 // ~1 h d'échantillons à 10 s
+	maxHistoryPerUser  = 360
 	onlineThreshold    = 2 * time.Minute
 	silenceWarning     = 5 * time.Minute
 	silenceCritical    = 15 * time.Minute
@@ -44,7 +37,6 @@ const (
 	weatherCheckPeriod = 10 * time.Minute
 )
 
-// Service est le cœur de l'application.
 type Service struct {
 	cfg Config
 	log *gslog.Logger
@@ -53,7 +45,6 @@ type Service struct {
 	st      *store.State
 	history map[string]*ring
 
-	// demandes de test de vigilance déjà envoyées (non persisté)
 	vigilanceAsked map[string]time.Time
 	lastWeatherRun time.Time
 
@@ -65,7 +56,6 @@ type Service struct {
 	now     func() time.Time
 }
 
-// New charge l'état depuis le disque (ou l'initialise).
 func New(cfg Config, log *gslog.Logger) (*Service, error) {
 	st, found, err := store.Load(cfg.DataFile)
 	if err != nil {
@@ -81,7 +71,7 @@ func New(cfg Config, log *gslog.Logger) (*Service, error) {
 		weather:        newWeatherClient(cfg.WeatherMode),
 		now:            time.Now,
 	}
-	// Les modèles de mission sont toujours remis à jour depuis le code.
+
 	for _, t := range defaultTemplates() {
 		s.st.Templates[t.ID] = t
 	}
@@ -92,7 +82,6 @@ func New(cfg Config, log *gslog.Logger) (*Service, error) {
 	return s, nil
 }
 
-// Run lance les tâches de fond (sauvegarde, surveillance) jusqu'à l'annulation du contexte.
 func (s *Service) Run(ctx context.Context) {
 	save := time.NewTicker(5 * time.Second)
 	monitor := time.NewTicker(15 * time.Second)
@@ -113,7 +102,6 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Flush écrit l'état sur disque s'il a changé.
 func (s *Service) Flush() error {
 	if !s.dirty.Swap(false) {
 		return nil
@@ -131,17 +119,12 @@ func (s *Service) Flush() error {
 	return nil
 }
 
-// Camp renvoie la position du camp de base.
 func (s *Service) Camp() model.Position {
 	return model.Position{Lat: s.cfg.CampLat, Lon: s.cfg.CampLon}
 }
 
 func (s *Service) markDirty() { s.dirty.Store(true) }
 
-// ---------------------------------------------------------------------------
-// Erreurs métier
-
-// ErrorKind permet de traduire une erreur métier en code HTTP ou en erreur MCP.
 type ErrorKind int
 
 const (
@@ -150,7 +133,6 @@ const (
 	KindInvalid
 )
 
-// Error est une erreur métier lisible par un humain (et par une IA).
 type Error struct {
 	Kind    ErrorKind
 	Message string
@@ -171,9 +153,6 @@ func invalid(format string, args ...any) error {
 	return &Error{Kind: KindInvalid, Message: fmt.Sprintf(format, args...)}
 }
 
-// ---------------------------------------------------------------------------
-// Utilitaires
-
 func newID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -182,7 +161,6 @@ func newID() string {
 
 func ptr[T any](v T) *T { return &v }
 
-// ring est un tampon circulaire de télémétrie, de taille fixe.
 type ring struct {
 	data []model.Telemetry
 	next int
@@ -200,7 +178,6 @@ func (r *ring) push(t model.Telemetry) {
 	}
 }
 
-// last renvoie au plus n échantillons, du plus ancien au plus récent.
 func (r *ring) last(n int) []model.Telemetry {
 	size := r.next
 	if r.full {

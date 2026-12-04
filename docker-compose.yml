@@ -9,16 +9,11 @@ services:
     environment:
       PORT: 8080
       APP_ENV: production
-      # Runtime Go bridé (conteneur limité à 64 Mo)
       GOMEMLIMIT: 48MiB
       GOGC: 50
-      # Position du camp de base (IUT de Valence par défaut)
       CAMP_LAT: ${CAMP_LAT:-44.9137}
       CAMP_LON: ${CAMP_LON:-4.9155}
-      # auto : Open-Meteo, puis simulation si pas d'Internet
       WEATHER_MODE: ${WEATHER_MODE:-auto}
-      # Jetons du serveur MCP (variables CI/CD GitLab, masquées).
-      # Sans MCP_TOKEN, un jeton temporaire est généré et affiché dans les logs.
       MCP_TOKEN: ${MCP_TOKEN:-}
       MCP_READ_TOKEN: ${MCP_READ_TOKEN:-}
     volumes:
@@ -34,7 +29,6 @@ services:
       - traefik.http.routers.nuitdelinfo.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
       - traefik.http.services.nuitdelinfo.loadbalancer.server.port=8080
 
-  # Frontend en mode dev (hot reload) : docker compose --profile dev up
   frontend-dev:
     profiles: [dev]
     build: ./frontend

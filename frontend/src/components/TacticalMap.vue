@@ -4,10 +4,6 @@ import type { CampInfo, ExplorerView, Hazard, Telemetry } from '@/api/types'
 import { distance } from '@/utils/format'
 import { contours, makeTerrain, niceCeil } from '@/utils/terrain'
 
-/**
- * Carte tactique du QG, en SVG pur : relief stylisé, cercles de distance,
- * explorateurs, traces récentes, zones dangereuses. Aucune tuile téléchargée.
- */
 const props = defineProps<{
   camp: CampInfo
   explorers: ExplorerView[]
@@ -25,13 +21,10 @@ const CY = H / 2
 const M_PER_DEG_LAT = 110_540
 const mPerDegLon = computed(() => 111_320 * Math.cos((props.camp.lat * Math.PI) / 180))
 
-/** Mètres (x vers l'est, y vers le nord) depuis le camp. */
 function toMeters(lat: number, lon: number): [number, number] {
   return [(lon - props.camp.lon) * mPerDegLon.value, (lat - props.camp.lat) * M_PER_DEG_LAT]
 }
 
-// Rayon affiché : cadré au plus près pour que tout le monde tienne et reste
-// lisible, arrondi pour ne pas sauter à chaque point.
 const radiusM = computed(() => {
   let far = 120
   for (const e of props.explorers) {
@@ -46,7 +39,7 @@ const radiusM = computed(() => {
   return niceCeil(far * 1.15)
 })
 
-const scale = computed(() => (H / 2 - 36) / radiusM.value) // px par mètre
+const scale = computed(() => (H / 2 - 36) / radiusM.value)
 
 function px(x: number, y: number): [number, number] {
   return [CX + x * scale.value, CY - y * scale.value]
@@ -57,7 +50,6 @@ function project(lat: number, lon: number): [number, number] {
   return px(x, y)
 }
 
-// Relief : recalculé seulement quand le camp ou l'échelle change.
 const terrain = computed(() => makeTerrain(props.camp.lat, props.camp.lon))
 const relief = computed(() => {
   const halfW = W / 2 / scale.value
@@ -89,8 +81,6 @@ const scaleBar = computed(() => {
   return { w: m * scale.value, label: `${d.value} ${d.unit}` }
 })
 
-// Étiquettes : on essaie plusieurs positions autour du point et on garde la
-// première qui ne chevauche ni une autre étiquette ni le camp.
 const LABEL_H = 48
 type Box = { x: number; y: number; w: number; h: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
@@ -171,12 +161,10 @@ const summary = computed(
     <svg :viewBox="`0 0 ${W} ${H}`" class="map" role="img" :aria-label="summary" @click.self="emit('select', null)">
       <rect x="0" y="0" :width="W" :height="H" class="sea" @click="emit('select', null)" />
 
-      <!-- Relief -->
       <g class="relief" aria-hidden="true">
         <path v-for="(l, i) in relief.levels" :key="i" :d="l.d" :class="{ index: l.index }" />
       </g>
 
-      <!-- Cercles de distance et graticule -->
       <g class="rings" aria-hidden="true">
         <line :x1="CX" y1="0" :x2="CX" :y2="H" />
         <line x1="0" :y1="CY" :x2="W" :y2="CY" />
@@ -186,13 +174,11 @@ const summary = computed(
         </template>
       </g>
 
-      <!-- Dangers -->
       <g v-for="z in zones" :key="z.h.id" class="zone">
         <circle :cx="z.x" :cy="z.y" :r="z.r" />
         <text :x="z.x" :y="z.y + 4" class="zone-label">{{ z.h.type }}</text>
       </g>
 
-      <!-- Traces -->
       <path
         v-for="t in tracePaths"
         :key="t.id"
@@ -201,18 +187,15 @@ const summary = computed(
         :class="{ selected: t.id === selectedId }"
       />
 
-      <!-- Ligne vers le camp pour l'explorateur choisi -->
       <g v-if="selected" class="homing" aria-hidden="true">
         <line :x1="selected.x" :y1="selected.y" :x2="CX" :y2="CY" />
       </g>
 
-      <!-- Camp -->
       <g class="camp" aria-hidden="true">
         <rect :x="CX - 6" :y="CY - 6" width="12" height="12" />
         <text :x="CX + 14" :y="CY + 26" class="camp-label">Camp</text>
       </g>
 
-      <!-- Explorateurs -->
       <g
         v-for="m in markers"
         :key="m.e.id"
@@ -232,7 +215,6 @@ const summary = computed(
         </text>
       </g>
 
-      <!-- Nord et échelle -->
       <g class="north" aria-hidden="true" transform="translate(40 52)">
         <path d="M0 -22 L7 6 L0 1 L-7 6 Z" />
         <text x="0" y="24">N</text>
@@ -433,7 +415,6 @@ const summary = computed(
   stroke-width: 2;
 }
 
-/* Téléphone : la carte est réduite à un tiers, on grossit ce qui doit se lire. */
 @media (max-width: 640px) {
   .name {
     font-size: 44px;

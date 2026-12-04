@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef } from 'vue'
 
-/**
- * Explique le serveur MCP à quelqu'un qui ne connaît pas MCP :
- * ce qu'on peut demander, ce qui se passe, ce que l'IA n'a pas le droit de faire,
- * et comment brancher son assistant.
- */
-
 const endpoint = computed(() => `${window.location.origin}/mcp`)
 
 const examples = [
@@ -227,7 +221,6 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-/* Exemples */
 .examples {
   list-style: none;
   margin: 0;
@@ -277,7 +270,6 @@ code {
   color: var(--text-2);
 }
 
-/* Déroulé */
 .flow {
   list-style: none;
   margin: 0;
@@ -319,7 +311,6 @@ code {
   color: var(--text-2);
 }
 
-/* Garde-fous */
 .guards {
   margin: 0;
   display: grid;
@@ -343,7 +334,6 @@ code {
   color: var(--text-2);
 }
 
-/* Outils */
 .tools {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -396,7 +386,6 @@ code {
   color: var(--text-2);
 }
 
-/* Branchement */
 .plug-lead {
   margin: 0 0 20px;
   max-width: 72ch;

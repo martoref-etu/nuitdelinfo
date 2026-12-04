@@ -18,19 +18,16 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Le build du frontend (Vite) est copié dans ./dist avant la compilation,
-// puis embarqué directement dans le binaire.
-//
 //go:embed all:dist
 var distFS embed.FS
 
 const (
-	defaultMemLimitBytes = 48 << 20 // 48 MiB (conteneur bridé à 64 Mo)
-	defaultGCPercent     = 50       // GC plus fréquent pour garder une empreinte RAM minimale
+	defaultMemLimitBytes = 48 << 20
+	defaultGCPercent     = 50
 )
 
 func configureMemoryProfile() int64 {
-	// Respecte GOMEMLIMIT si défini dans l'environnement, sinon applique 48 MiB.
+
 	var limit int64
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(defaultMemLimitBytes)
@@ -54,8 +51,7 @@ func main() {
 	cfg.Set("app.debug", getEnv("APP_DEBUG", "false") == "true")
 	cfg.Set("server.host", getEnv("HOST", "0.0.0.0"))
 	cfg.Set("server.port", getEnvInt("PORT", 8080))
-	// Pas de timeout d'écriture : le flux temps réel (SSE) reste ouvert.
-	// Les timeouts de lecture et d'inactivité restent actifs.
+
 	cfg.Set("server.writeTimeout", 0)
 
 	server, err := goyave.New(goyave.Options{Config: cfg})
@@ -66,7 +62,7 @@ func main() {
 
 	svc, err := service.New(service.Config{
 		DataFile:    filepath.Join(getEnv("DATA_DIR", "data"), "state.json"),
-		CampLat:     getEnvFloat("CAMP_LAT", 44.9137), // IUT de Valence par défaut
+		CampLat:     getEnvFloat("CAMP_LAT", 44.9137),
 		CampLon:     getEnvFloat("CAMP_LON", 4.9155),
 		WeatherMode: getEnv("WEATHER_MODE", "auto"),
 		SeedDemo:    getEnv("SEED_DEMO", "true") == "true",

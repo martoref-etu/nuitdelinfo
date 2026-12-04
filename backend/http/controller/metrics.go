@@ -7,7 +7,6 @@ import (
 	"goyave.dev/goyave/v5"
 )
 
-// Budget RAM du défi « Prends tes ailes ! » (serveur + navigateur).
 const challengeBudgetMB = 300
 
 type memoryMetrics struct {
@@ -22,19 +21,16 @@ type memoryMetrics struct {
 	PrecompressedAssets bool   `json:"precompressedAssets"`
 }
 
-// Metrics expose la consommation mémoire du runtime Go.
 type Metrics struct {
 	goyave.Component
 	MemLimit      int64
 	Precompressed bool
 }
 
-// RegisterRoutes enregistre GET /metrics/memory.
 func (c *Metrics) RegisterRoutes(router *goyave.Router) {
 	router.Get("/metrics/memory", c.Memory)
 }
 
-// Memory renvoie runtime.MemStats et la limite mémoire configurée.
 func (c *Metrics) Memory(response *goyave.Response, _ *goyave.Request) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)

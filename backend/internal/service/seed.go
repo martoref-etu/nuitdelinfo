@@ -2,7 +2,6 @@ package service
 
 import "nuitdelinfo/backend/internal/model"
 
-// defaultTemplates renvoie les protocoles prédéfinis de l'explorateur.
 func defaultTemplates() []*model.MissionTemplate {
 	return []*model.MissionTemplate{
 		{
@@ -101,7 +100,6 @@ func defaultTemplates() []*model.MissionTemplate {
 	}
 }
 
-// seedDemo crée quelques explorateurs au camp pour la démo.
 func (s *Service) seedDemo() {
 	now := s.now()
 	for i, d := range []struct{ name, role string }{

@@ -9,15 +9,13 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// MissionProgress est une mission en cours avec son avancement.
 type MissionProgress struct {
 	model.Mission
 	ElapsedMin   int `json:"elapsedMin"`
-	RemainingMin int `json:"remainingMin"` // négatif = en retard
-	Progress     int `json:"progress"`     // %
+	RemainingMin int `json:"remainingMin"`
+	Progress     int `json:"progress"`
 }
 
-// CampInfo indique comment rentrer au camp.
 type CampInfo struct {
 	Lat        float64 `json:"lat"`
 	Lon        float64 `json:"lon"`
@@ -26,7 +24,6 @@ type CampInfo struct {
 	Direction  string  `json:"direction,omitempty"`
 }
 
-// Cockpit est le tableau de bord de l'explorateur : tout ce qu'il doit savoir, sur un écran.
 type Cockpit struct {
 	Explorer      ExplorerView     `json:"explorer"`
 	Level         string           `json:"level"`
@@ -38,7 +35,6 @@ type Cockpit struct {
 	NearbyHazards []NearbyHazard   `json:"nearbyHazards"`
 }
 
-// Cockpit assemble le tableau de bord d'un explorateur.
 func (s *Service) Cockpit(ctx context.Context, explorerID string) (Cockpit, error) {
 	s.mu.RLock()
 	e, ok := s.st.Explorers[explorerID]
@@ -87,7 +83,6 @@ func progress(m *model.Mission, now time.Time) *MissionProgress {
 	return p
 }
 
-// headline choisit LE message le plus important à afficher en gros.
 func headline(c Cockpit) (string, string) {
 	for _, a := range c.Alerts {
 		if a.Severity == model.SeverityCritical {
@@ -122,7 +117,6 @@ func headline(c Cockpit) (string, string) {
 	return LevelOK, "Tout va bien."
 }
 
-// Overview est la vue d'ensemble du QG.
 type Overview struct {
 	Camp           CampInfo          `json:"camp"`
 	Explorers      []ExplorerView    `json:"explorers"`
@@ -132,7 +126,6 @@ type Overview struct {
 	Counts         map[string]int    `json:"counts"`
 }
 
-// Overview renvoie la vue d'ensemble du QG.
 func (s *Service) Overview() Overview {
 	explorers := s.ListExplorers()
 	hazards := s.ListHazards()

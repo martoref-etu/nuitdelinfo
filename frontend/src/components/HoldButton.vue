@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { onUnmounted, shallowRef } from 'vue'
 
-/**
- * Bouton à maintenir appuyé : un anneau se remplit, l'action part à la fin.
- * Évite le SOS déclenché par une poche ou un gant. Clavier : maintenir Espace ou Entrée.
- */
 const props = withDefaults(defineProps<{ label: string; hint?: string; durationMs?: number; disabled?: boolean }>(), {
   hint: 'Maintenir 2 s',
   durationMs: 2000,

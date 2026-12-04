@@ -5,9 +5,6 @@ deploy:
   stage: deploy
   tags:
     - nuitdelinfo
-  # Runner en executor "docker" : on utilise une image qui contient le client
-  # Docker + le plugin compose, et on pilote le daemon de l'hôte via son socket
-  # (le runner doit monter /var/run/docker.sock dans ses jobs).
   image: docker:29-cli
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock

@@ -24,7 +24,6 @@ export const ACTIVITY_LABEL: Record<string, string> = {
   course: 'Course',
 }
 
-/** Valeur et unité séparées, pour l'afficher en mono avec l'unité en petit. */
 export interface Measure {
   value: string
   unit: string
@@ -47,7 +46,6 @@ export function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 
-/** « il y a 4 min », « il y a 2 h ». */
 export function ago(iso: string | undefined, now = Date.now()): string {
   if (!iso) return 'jamais'
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
@@ -59,12 +57,10 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   return `il y a ${Math.round(h / 24)} j`
 }
 
-/** Secondes restantes avant une échéance (0 si dépassée). */
 export function secondsLeft(iso: string, now = Date.now()): number {
   return Math.max(0, Math.round((new Date(iso).getTime() - now) / 1000))
 }
 
-/** Catégories de check-list : l'API renvoie des identifiants sans accents. */
 export const CATEGORY_LABEL: Record<string, string> = {
   alimentation: 'Alimentation',
   communication: 'Communication',

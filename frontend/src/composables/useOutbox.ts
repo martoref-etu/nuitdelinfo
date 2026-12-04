@@ -1,15 +1,6 @@
 import { shallowRef } from 'vue'
 import { ApiError, api } from '@/api/client'
 
-/**
- * Boîte d'envoi hors ligne : dans le désert, le réseau va et vient.
- *
- * Un envoi qui échoue faute de réseau (pas une erreur de l'API) est gardé dans
- * localStorage et renvoyé, dans l'ordre, dès que la liaison revient : SOS,
- * télémétrie, test de vigilance, check-list. La file est bornée (les plus
- * anciens points de télémétrie partent en premier), elle ne grossit jamais.
- */
-
 export type OutboxKind = 'sos' | 'telemetry' | 'vigilance' | 'checklist'
 
 interface Entry {
@@ -45,7 +36,6 @@ function save(entries: Entry[]): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(entries))
   } catch {
-    // Quota ou stockage bloqué : la file reste en mémoire.
   }
   scheduleRetry()
 }
@@ -66,14 +56,12 @@ function scheduleRetry(): void {
 function enqueue(e: Omit<Entry, 'id' | 'at'>): void {
   let next = [...queue.value, { ...e, id: Math.random().toString(36).slice(2), at: Date.now() }]
   if (next.length > MAX_ENTRIES) {
-    // On sacrifie d'abord la télémétrie la plus ancienne, jamais un SOS.
     const i = next.findIndex((x) => x.kind === 'telemetry')
     next = i >= 0 ? next.filter((_, k) => k !== i) : next.slice(-MAX_ENTRIES)
   }
   save(next)
 }
 
-// Pas de réponse, ou passerelle sans serveur derrière (Traefik, proxy de dev) : c'est le réseau.
 const isNetworkError = (e: unknown) =>
   e instanceof ApiError ? e.status >= 502 && e.status <= 504 : !(e instanceof DOMException)
 
@@ -95,7 +83,6 @@ async function flush(): Promise<void> {
           online.value = false
           return
         }
-        // Refusé par l'API (explorateur supprimé, mission terminée…) : inutile d'insister.
       }
       save(queue.value.slice(1))
     }
@@ -116,18 +103,12 @@ if (typeof window !== 'undefined') {
   if (queue.value.length) void flush()
 }
 
-/**
- * Envoie tout de suite si possible ; sinon met en file.
- * Renvoie `{ queued: true }` quand l'envoi attend le réseau. Les erreurs de
- * l'API (4xx, 5xx) remontent normalement.
- */
 async function send<T>(
   kind: OutboxKind,
   method: 'POST' | 'PATCH',
   url: string,
   body: unknown,
 ): Promise<{ queued: false; data: T } | { queued: true }> {
-  // File non vide : on garde l'ordre (un SOS ne doit pas doubler la position qui le précède).
   if (queue.value.length > 0) {
     enqueue({ kind, method, url, body })
     void flush()

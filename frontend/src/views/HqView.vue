@@ -20,11 +20,7 @@ import {
 } from '@/utils/format'
 import { RingBuffer } from '@/utils/memory'
 
-// Le simulateur n'est téléchargé que si on l'ouvre.
 const FieldSimulator = defineAsyncComponent(() => import('@/components/FieldSimulator.vue'))
-
-// ---------------------------------------------------------------------------
-// Confirmations demandées par une IA (code à lire à l'utilisateur)
 
 const confirmations = shallowRef<PendingAction[]>([])
 let confirmController: AbortController | null = null
@@ -37,7 +33,6 @@ async function loadConfirmations(): Promise<void> {
   try {
     confirmations.value = await api.get<PendingAction[]>('/api/confirmations', c.signal)
   } catch {
-    // Pas bloquant : la vue d'ensemble affiche déjà l'état de la liaison.
   }
 }
 
@@ -48,9 +43,6 @@ function scheduleConfirmations(): void {
     void loadConfirmations()
   }, 400)
 }
-
-// ---------------------------------------------------------------------------
-// Journal de bord et actions IA : bornés, ils ne grossissent jamais.
 
 interface LogLine {
   at: string
@@ -104,7 +96,6 @@ function describe(e: StreamEvent): LogLine | null {
       return { at: e.at, kind: 'IA', text: d.summary ?? 'Action', tone: 'ai' }
     }
     default:
-      // Les événements « explorer » (chaque point de télémétrie) noieraient le journal.
       return null
   }
 }
@@ -125,7 +116,6 @@ function onEvent(e: StreamEvent): boolean | void {
     aiRing.push({ at: e.at, tool: d.tool ?? '', summary: d.summary ?? '' })
     aiLog.value = aiRing.toArray().reverse()
   }
-  // Une action confirmée produit un événement mission ou alerte : on relit la liste.
   scheduleConfirmations()
 }
 
@@ -134,7 +124,6 @@ const { data, error, connected } = useLiveData<Overview>(() => '/api/overview', 
   onEvent,
 })
 
-// Horloge à la seconde pour les comptes à rebours ; rien ne tourne si l'onglet est caché.
 const now = shallowRef(Date.now())
 useVisibilityAwareInterval(
   () => {
@@ -160,12 +149,8 @@ function clockSeconds(iso: string): string {
   return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-// ---------------------------------------------------------------------------
-// Vue d'ensemble
-
 const overview = computed(() => data.value)
 
-// Visite guidée : à la première ouverture du QG.
 const tour = useTour('qg', computed(() => overview.value !== null))
 const tourSteps: TourStep[] = [
   {
@@ -226,9 +211,6 @@ const sortedAlerts = computed(() =>
   ),
 )
 
-// ---------------------------------------------------------------------------
-// Carte : traces récentes des explorateurs dehors
-
 const selectedId = shallowRef<string | null>(null)
 const traces = shallowRef<ReadonlyMap<string, Telemetry[]>>(new Map())
 const TRACE_POINTS = 80
@@ -253,12 +235,10 @@ async function loadTraces(): Promise<void> {
     traces.value = new Map(entries)
   } catch (e) {
     if (!isAbort(e)) {
-      // La carte garde les traces précédentes.
     }
   }
 }
 
-// Les traces suivent la vue d'ensemble, au plus une fois toutes les 8 s.
 watch(overview, () => {
   if (traceTimer !== null) return
   const wait = Math.max(0, TRACE_MIN_INTERVAL_MS - (Date.now() - lastTraceAt))
@@ -267,9 +247,6 @@ watch(overview, () => {
     void loadTraces()
   }, wait)
 })
-
-// ---------------------------------------------------------------------------
-// Acquittement
 
 const acking = shallowRef<ReadonlySet<string>>(new Set())
 const ackError = shallowRef<string | null>(null)
@@ -291,8 +268,6 @@ async function ack(alert: Alert): Promise<void> {
   }
 }
 
-// Simulateur : monté à la première ouverture puis seulement masqué, pour que
-// les explorateurs simulés continuent de marcher quand on replie le panneau.
 const simOpened = shallowRef(false)
 const simVisible = shallowRef(false)
 function toggleSim(): void {
@@ -345,7 +320,6 @@ onUnmounted(() => {
       </button>
     </header>
 
-    <!-- Une IA attend un humain : c'est la seule chose qui passe devant tout. -->
     <section v-if="liveConfirmations.length" class="confirm" aria-labelledby="confirm-title" aria-live="polite">
       <h2 id="confirm-title" class="confirm-title">Une IA demande votre accord</h2>
       <ul class="confirm-list">
@@ -374,7 +348,6 @@ onUnmounted(() => {
 
     <div v-if="overview" class="layout">
       <div class="main">
-        <!-- La carte : l'élément fort de l'écran -->
         <section class="map-panel" data-tour="map" aria-labelledby="map-title">
           <div class="card-head">
             <h2 id="map-title" class="card-title">Carte tactique</h2>
@@ -390,7 +363,6 @@ onUnmounted(() => {
           />
         </section>
 
-        <!-- Explorateurs -->
         <section class="section" aria-labelledby="explorers-title">
           <div class="card-head">
             <h2 id="explorers-title" class="card-title">Explorateurs<span class="count">{{ explorers.length }}</span></h2>
@@ -448,7 +420,6 @@ onUnmounted(() => {
         </section>
       </div>
 
-      <!-- À traiter : ce qui demande une décision, du plus urgent au moins urgent -->
       <aside class="rail" aria-label="À traiter">
         <section class="rail-section" data-tour="alerts" aria-labelledby="alerts-title">
           <h2 id="alerts-title" class="card-title">Alertes<span class="count">{{ overview.openAlerts.length }}</span></h2>
@@ -613,7 +584,6 @@ onUnmounted(() => {
   font-family: var(--mono);
 }
 
-/* Confirmation demandée par une IA */
 .confirm {
   padding: 20px 24px;
   border: 1px solid var(--accent);
@@ -671,7 +641,6 @@ onUnmounted(() => {
   color: var(--text-2);
 }
 
-/* Mise en page : la carte et les explorateurs à gauche, « à traiter » à droite */
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;
@@ -854,7 +823,6 @@ onUnmounted(() => {
   color: var(--negative);
 }
 
-/* Tableau des explorateurs */
 .table-wrap {
   overflow-x: auto;
 }

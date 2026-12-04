@@ -1,12 +1,4 @@
-/**
- * Utilitaires d'optimisation mémoire (Défi Red Bull — Prends tes ailes !).
- * Réutilisables par tous les modules du cockpit pour garantir une empreinte RAM bornée.
- */
 
-/**
- * Buffer circulaire à capacité fixe : O(1) en écriture, mémoire strictement bornée.
- * Empêche toute croissance infinie des historiques (capteurs, logs, alertes, télémétrie).
- */
 export class RingBuffer<T> {
   private readonly buffer: Array<T | undefined>
   private head = 0
@@ -104,7 +96,6 @@ export function bytesToMB(bytes: number): number {
   return bytes / BYTES_PER_MIB
 }
 
-// Un seul format de nombre dans toute l'interface : décimales à la française.
 export function formatNumber(value: number, decimals = 0): string {
   return value.toLocaleString('fr-FR', {
     minimumFractionDigits: decimals,

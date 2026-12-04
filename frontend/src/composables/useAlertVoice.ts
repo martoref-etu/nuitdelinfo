@@ -18,11 +18,6 @@ function pickVoice(): SpeechSynthesisVoice | null {
   return frenchVoice
 }
 
-/**
- * Les mains sont prises, les yeux sur le terrain : chaque nouvelle alerte est
- * lue à voix haute en français et fait vibrer le téléphone selon sa gravité.
- * Les alertes déjà présentes à l'ouverture ne sont pas relues.
- */
 export function useAlertVoice(alerts: Ref<Alert[] | undefined>) {
   const { flag: voiceOn } = useVoicePref()
   let known: Set<string> | null = null
@@ -37,7 +32,6 @@ export function useAlertVoice(alerts: Ref<Alert[] | undefined>) {
     const v = pickVoice()
     if (v) u.voice = v
     u.rate = 1.05
-    // Une alerte critique passe devant ce qui est en train d'être lu.
     if (a.severity === 'critical') window.speechSynthesis.cancel()
     window.speechSynthesis.speak(u)
   }
@@ -48,7 +42,6 @@ export function useAlertVoice(alerts: Ref<Alert[] | undefined>) {
     if (known) {
       for (const a of list) if (!known.has(a.id)) announce(a)
     }
-    // On ne garde que les identifiants encore ouverts : l'ensemble reste borné.
     known = ids
   })
 

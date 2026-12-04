@@ -10,7 +10,6 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// ListHazards renvoie les dangers encore actifs, les plus récents d'abord.
 func (s *Service) ListHazards() []model.Hazard {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -25,19 +24,16 @@ func (s *Service) ListHazards() []model.Hazard {
 	return out
 }
 
-// CreateHazardInput décrit un danger signalé.
 type CreateHazardInput struct {
 	Type       string
 	Lat, Lon   float64
 	RadiusM    int
 	Note       string
-	ReportedBy string // ID d'explorateur, ou vide si signalé par le QG
+	ReportedBy string
 	TTLMinutes int
-	Source     string // "ia" si signalé via le serveur MCP
+	Source     string
 }
 
-// CreateHazard enregistre un danger et prévient immédiatement les explorateurs
-// en sortie qui se trouvent dans la zone.
 func (s *Service) CreateHazard(in CreateHazardInput) (model.Hazard, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -74,7 +70,6 @@ func (s *Service) CreateHazard(in CreateHazardInput) (model.Hazard, error) {
 	return *h, nil
 }
 
-// DeleteHazard supprime un danger (fausse alerte, zone sécurisée…).
 func (s *Service) DeleteHazard(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -92,7 +87,6 @@ func (s *Service) DeleteHazard(id string) error {
 	return nil
 }
 
-// NearbyHazard est un danger avec sa distance par rapport à l'explorateur.
 type NearbyHazard struct {
 	model.Hazard
 	DistanceM int    `json:"distanceM"`
@@ -100,7 +94,6 @@ type NearbyHazard struct {
 	Inside    bool   `json:"inside"`
 }
 
-// nearbyHazardsLocked renvoie les dangers actifs à moins de maxM mètres.
 func (s *Service) nearbyHazardsLocked(lat, lon, maxM float64) []NearbyHazard {
 	now := s.now()
 	out := []NearbyHazard{}
@@ -123,7 +116,6 @@ func (s *Service) nearbyHazardsLocked(lat, lon, maxM float64) []NearbyHazard {
 	return out
 }
 
-// hazardProximityLocked génère une alerte par danger dans lequel l'explorateur se trouve.
 func (s *Service) hazardProximityLocked(e *model.Explorer) []model.Alert {
 	if e.Position == nil || e.Status != model.StatusOut {
 		return nil
@@ -145,7 +137,6 @@ func (s *Service) hazardProximityLocked(e *model.Explorer) []model.Alert {
 	return out
 }
 
-// purgeHazardsLocked supprime les dangers expirés depuis plus d'une heure.
 func (s *Service) purgeHazardsLocked() {
 	limit := s.now().Add(-time.Hour)
 	for id, h := range s.st.Hazards {

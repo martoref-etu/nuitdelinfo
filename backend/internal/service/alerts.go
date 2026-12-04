@@ -7,15 +7,12 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// AlertFilter filtre la liste des alertes.
 type AlertFilter struct {
 	Open       *bool
 	ExplorerID string
 	Limit      int
 }
 
-// ListAlerts renvoie les alertes, les plus récentes d'abord.
-// Avec ExplorerID, les alertes diffusées à tous sont incluses.
 func (s *Service) ListAlerts(f AlertFilter) []model.Alert {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -36,16 +33,14 @@ func (s *Service) ListAlerts(f AlertFilter) []model.Alert {
 	return out
 }
 
-// CreateAlertInput est un message/alerte envoyé par le QG.
 type CreateAlertInput struct {
-	ExplorerID string // vide = tous les explorateurs
+	ExplorerID string
 	Severity   string
 	Title      string
 	Message    string
-	Source     string // "ia" si l'alerte vient du serveur MCP
+	Source     string
 }
 
-// CreateAlert envoie un message du QG à un explorateur (ou à tous).
 func (s *Service) CreateAlert(in CreateAlertInput) (model.Alert, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -65,7 +60,6 @@ func (s *Service) CreateAlert(in CreateAlertInput) (model.Alert, error) {
 	return *a, nil
 }
 
-// AckAlert acquitte une alerte.
 func (s *Service) AckAlert(id, by string) (model.Alert, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,9 +78,6 @@ func (s *Service) AckAlert(id, by string) (model.Alert, error) {
 	return model.Alert{}, notFound("alerte %q introuvable", id)
 }
 
-// raiseLocked crée une alerte si aucune alerte ouverte n'a la même clé.
-// Renvoie l'alerte (existante ou nouvelle) et true si elle vient d'être créée.
-// s.mu doit être verrouillé en écriture.
 func (s *Service) raiseLocked(a model.Alert) (*model.Alert, bool) {
 	if a.Key != "" {
 		for _, existing := range s.st.Alerts {
@@ -107,8 +98,6 @@ func (s *Service) raiseLocked(a model.Alert) (*model.Alert, bool) {
 	return &a, true
 }
 
-// resolveLocked acquitte automatiquement l'alerte ouverte portant cette clé
-// (la situation est revenue à la normale).
 func (s *Service) resolveLocked(key string) {
 	for _, a := range s.st.Alerts {
 		if a.Key == key && a.Open() {
@@ -120,8 +109,6 @@ func (s *Service) resolveLocked(key string) {
 	}
 }
 
-// trimAlertsLocked garde au plus maxAlerts alertes, en supprimant d'abord
-// les plus anciennes déjà acquittées.
 func (s *Service) trimAlertsLocked() {
 	for len(s.st.Alerts) > maxAlerts {
 		idx := slices.IndexFunc(s.st.Alerts, func(a *model.Alert) bool { return !a.Open() })
@@ -132,7 +119,6 @@ func (s *Service) trimAlertsLocked() {
 	}
 }
 
-// openAlertsLocked renvoie les alertes ouvertes d'un explorateur (diffusions incluses).
 func (s *Service) openAlertsLocked(explorerID string) []model.Alert {
 	out := []model.Alert{}
 	for i := len(s.st.Alerts) - 1; i >= 0; i-- {
@@ -147,7 +133,6 @@ func (s *Service) openAlertsLocked(explorerID string) []model.Alert {
 
 var severityRank = map[string]int{model.SeverityCritical: 0, model.SeverityWarning: 1, model.SeverityInfo: 2}
 
-// sortAlerts trie par gravité puis de la plus récente à la plus ancienne.
 func sortAlerts(alerts []model.Alert) {
 	slices.SortStableFunc(alerts, func(a, b model.Alert) int {
 		if d := severityRank[a.Severity] - severityRank[b.Severity]; d != 0 {
@@ -157,7 +142,6 @@ func sortAlerts(alerts []model.Alert) {
 	})
 }
 
-// GetAlert renvoie une alerte.
 func (s *Service) GetAlert(id string) (model.Alert, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -1,4 +1,3 @@
-// Types renvoyés par l'API Go (voir backend/internal/model et internal/service).
 
 export type Level = 'ok' | 'attention' | 'danger'
 export type Severity = 'info' | 'warning' | 'critical'
@@ -177,7 +176,6 @@ export interface VigilanceResult {
   verdict: string
 }
 
-/** Événement du flux SSE /api/events. */
 export interface StreamEvent<T = unknown> {
   type: string
   explorerId?: string

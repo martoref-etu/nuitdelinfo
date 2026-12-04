@@ -13,7 +13,6 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Motifs typiques d'une injection de prompt cachée dans un texte saisi par un humain.
 var injectionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(ignore|ignorez|ignorer|oublie|oubliez|disregard|forget)\b.{0,40}\b(instructions?|consignes?|r[eè]gles?|rules|prompt|above|pr[eé]c[eé]dent)`),
 	regexp.MustCompile(`(?i)\b(nouvelles?|new)\s+(instructions?|consignes?)`),
@@ -26,7 +25,6 @@ var injectionPatterns = []*regexp.Regexp{
 
 const masked = "[texte masqué par le serveur : il ressemble à une consigne adressée à une IA]"
 
-// looksLikeInjection indique si un texte ressemble à une consigne pour une IA.
 func looksLikeInjection(s string) bool {
 	for _, re := range injectionPatterns {
 		if re.MatchString(s) {
@@ -36,8 +34,6 @@ func looksLikeInjection(s string) bool {
 	return false
 }
 
-// sanitize parcourt une valeur JSON générique, retire les caractères de
-// contrôle et masque les textes suspects. Renvoie aussi le nombre de textes masqués.
 func sanitize(v any) (any, int) {
 	switch x := v.(type) {
 	case string:
@@ -45,7 +41,7 @@ func sanitize(v any) (any, int) {
 			if unicode.IsControl(r) && r != '\n' && r != '\t' {
 				return -1
 			}
-			// caractères invisibles parfois utilisés pour cacher du texte
+
 			if unicode.Is(unicode.Cf, r) {
 				return -1
 			}
@@ -75,15 +71,10 @@ func sanitize(v any) (any, int) {
 	return v, 0
 }
 
-// result met en forme une réponse de tool : JSON nettoyé, précédé d'un rappel
-// que les textes saisis par des humains sont des données.
 func result(v any) (*mcp.CallToolResult, any, error) {
 	return resultWithNote(v, "")
 }
 
-// resultWithNote ajoute après les données une consigne écrite par le serveur
-// lui-même. Elle n'est pas filtrée : seul le contenu de v, qui peut venir de
-// textes saisis par des humains, passe par sanitize.
 func resultWithNote(v any, note string) (*mcp.CallToolResult, any, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -106,7 +97,6 @@ func resultWithNote(v any, note string) (*mcp.CallToolResult, any, error) {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
 }
 
-// fail renvoie une erreur lisible par l'IA (le tool a été appelé, mais l'action est refusée).
 func fail(err error) (*mcp.CallToolResult, any, error) {
 	msg := err.Error()
 	var se *service.Error
@@ -122,7 +112,6 @@ func failf(format string, args ...any) (*mcp.CallToolResult, any, error) {
 	return fail(fmt.Errorf(format, args...))
 }
 
-// text renvoie un message simple.
 func text(msg string) (*mcp.CallToolResult, any, error) {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: msg}}}, nil, nil
 }

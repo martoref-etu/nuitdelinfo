@@ -32,7 +32,6 @@ function clearTimer(): void {
 function start(): void {
   clearTimer()
   phase.value = 'waiting'
-  // Délai aléatoire : impossible d'anticiper la cible.
   timer = window.setTimeout(showTarget, 1500 + Math.random() * 2500)
 }
 

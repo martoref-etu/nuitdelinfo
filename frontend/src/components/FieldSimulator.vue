@@ -3,25 +3,19 @@ import { computed, onUnmounted, shallowRef, triggerRef } from 'vue'
 import { api, enc, errorMessage } from '@/api/client'
 import type { CampInfo, ExplorerView, Mission } from '@/api/types'
 
-/**
- * Simulateur de terrain : fait vivre la démo sans vrais téléphones.
- * Il envoie de la vraie télémétrie à l'API, donc toute la chaîne réagit :
- * alertes automatiques, carte, cockpit du téléphone, MCP.
- * Un seul minuteur pour tous les explorateurs simulés, arrêté à la fermeture.
- */
 const props = defineProps<{ explorers: ExplorerView[]; camp: CampInfo }>()
 
 interface Sim {
   lat: number
   lon: number
-  heading: number // degrés, 0 = nord
+  heading: number
   battery: number
   mode: 'walk' | 'home'
   silent: boolean
 }
 
 const TICK_MS = 2000
-const STEP_M = 28 // un pas de démo : ~50 km/h en accéléré, pour voir bouger la carte
+const STEP_M = 28
 const M_PER_DEG_LAT = 110_540
 
 const selectedId = shallowRef<string>(props.explorers[0]?.id ?? '')
@@ -79,7 +73,6 @@ async function tick(): Promise<void> {
       }
       s.heading = b.deg
     } else {
-      // Marche en ballade : le cap dérive doucement.
       s.heading = (s.heading + (Math.random() - 0.5) * 40 + 360) % 360
     }
     const rad = (s.heading * Math.PI) / 180

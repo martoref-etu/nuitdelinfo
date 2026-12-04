@@ -8,7 +8,6 @@ function detectInitialEcoMode(): boolean {
     if (saved === 'true') return true
     if (saved === 'false') return false
   } catch {
-    // Stockage indisponible (navigation privée stricte)
   }
 
   const nav = navigator as Navigator & { deviceMemory?: number }
@@ -23,8 +22,6 @@ function detectInitialEcoMode(): boolean {
 const ecoMode = ref<boolean>(false)
 let ecoInitialized = false
 
-// Batterie faible (≤ 30 %, hors charge) : l'économie s'active seule, sans
-// toucher au choix enregistré de l'utilisateur.
 const LOW_BATTERY = 0.3
 const batteryLow = ref(false)
 const batteryLevel = ref<number | null>(null)
@@ -46,12 +43,10 @@ function watchBattery(): void {
         batteryLow.value = !b.charging && b.level <= LOW_BATTERY
       }
       update()
-      // Écouteurs posés une seule fois pour toute l'application (singleton).
       b.addEventListener('levelchange', update)
       b.addEventListener('chargingchange', update)
     })
     .catch(() => {
-      // API refusée : seul le choix manuel compte.
     })
 }
 
@@ -61,11 +56,6 @@ function applyEcoAttribute(enabled: boolean): void {
   }
 }
 
-/**
- * Mode économie (« Ailes Légères ») : basse consommation RAM, GPU et batterie.
- * Désactive animations et ombres, espace les rafraîchissements et le GPS.
- * `ecoMode` est le choix de l'utilisateur ; `lowPower` y ajoute la batterie faible.
- */
 export function useEcoMode() {
   if (!ecoInitialized && typeof window !== 'undefined') {
     ecoInitialized = true
@@ -79,7 +69,6 @@ export function useEcoMode() {
     try {
       localStorage.setItem(ECO_STORAGE_KEY, String(enabled))
     } catch {
-      // Ignore si stockage bloqué
     }
   }
 
@@ -97,12 +86,6 @@ export function useEcoMode() {
   }
 }
 
-/**
- * Polling résistant aux fuites mémoire :
- * - Met automatiquement en pause lorsque l'onglet est caché (Page Visibility API).
- * - Nettoie le timer et les écouteurs dans onUnmounted.
- * - S'adapte dynamiquement si l'intervalle change (ex. activation du mode éco).
- */
 export function useVisibilityAwareInterval(
   callback: () => void | Promise<void>,
   intervalMs: Ref<number>,

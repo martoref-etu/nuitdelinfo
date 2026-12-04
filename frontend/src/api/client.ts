@@ -1,7 +1,3 @@
-/**
- * Accès à l'API REST. Chaque appel accepte un AbortSignal : les vues annulent
- * les requêtes en vol quand elles se démontent ou relancent un chargement.
- */
 
 export class ApiError extends Error {
   constructor(
@@ -37,7 +33,6 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
       if (typeof data.error === 'string') msg = data.error
       details = data.details
     } catch {
-      // Corps vide ou non JSON : on garde le code HTTP.
     }
     throw new ApiError(res.status, msg, details)
   }

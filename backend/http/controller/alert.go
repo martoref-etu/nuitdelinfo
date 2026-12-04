@@ -10,13 +10,10 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Alert gère les alertes et les dangers signalés.
 type Alert struct{ base }
 
-// NewAlert crée le contrôleur.
 func NewAlert(svc *service.Service) *Alert { return &Alert{base{Svc: svc}} }
 
-// RegisterRoutes enregistre les routes /alerts et /hazards.
 func (c *Alert) RegisterRoutes(router *goyave.Router) {
 	a := router.Subrouter("/alerts")
 	a.Get("/", c.Index).ValidateQuery(c.IndexRules)
@@ -29,7 +26,6 @@ func (c *Alert) RegisterRoutes(router *goyave.Router) {
 	h.Delete("/{id}", c.DeleteHazard)
 }
 
-// IndexRules valide les filtres des alertes.
 func (c *Alert) IndexRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: "open", Rules: v.List{v.Bool()}},
@@ -38,7 +34,6 @@ func (c *Alert) IndexRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Index liste les alertes.
 func (c *Alert) Index(response *goyave.Response, request *goyave.Request) {
 	f := service.AlertFilter{Limit: 100}
 	if open, ok := request.Query["open"].(bool); ok {
@@ -51,7 +46,6 @@ func (c *Alert) Index(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, c.Svc.ListAlerts(f))
 }
 
-// CreateRules valide un message du QG.
 func (c *Alert) CreateRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -62,7 +56,6 @@ func (c *Alert) CreateRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Create envoie un message/alerte du QG.
 func (c *Alert) Create(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		ExplorerID string `json:"explorerId"`
@@ -79,7 +72,6 @@ func (c *Alert) Create(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusCreated, a)
 }
 
-// AckRules valide l'acquittement.
 func (c *Alert) AckRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Object()}},
@@ -87,7 +79,6 @@ func (c *Alert) AckRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Ack acquitte une alerte.
 func (c *Alert) Ack(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		By string `json:"by"`
@@ -103,12 +94,10 @@ func (c *Alert) Ack(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, a)
 }
 
-// Hazards liste les dangers actifs.
 func (c *Alert) Hazards(response *goyave.Response, _ *goyave.Request) {
 	response.JSON(http.StatusOK, c.Svc.ListHazards())
 }
 
-// CreateHazardRules valide un signalement de danger.
 func (c *Alert) CreateHazardRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -122,7 +111,6 @@ func (c *Alert) CreateHazardRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// CreateHazard signale un danger.
 func (c *Alert) CreateHazard(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Type       string  `json:"type"`
@@ -142,7 +130,6 @@ func (c *Alert) CreateHazard(response *goyave.Response, request *goyave.Request)
 	response.JSON(http.StatusCreated, h)
 }
 
-// DeleteHazard supprime un danger.
 func (c *Alert) DeleteHazard(response *goyave.Response, request *goyave.Request) {
 	if err := c.Svc.DeleteHazard(request.RouteParams["id"]); err != nil {
 		renderError(response, err)

@@ -4,7 +4,6 @@ import { useEcoMode } from '@/composables/useMemoryGuard'
 import { useMemoryTelemetry } from '@/composables/useMemoryTelemetry'
 import { bytesToMB, formatNumber } from '@/utils/memory'
 
-// Chargé uniquement à la demande pour garder le bundle initial et la RAM au strict minimum.
 const MemoryAuditDetails = defineAsyncComponent(
   () => import('@/components/MemoryAuditDetails.vue'),
 )
@@ -30,7 +29,6 @@ const statusLabel = computed(() => {
   return 'Nominal'
 })
 
-// Graduations de la jauge : tous les 50 Mo jusqu'au budget.
 const ticks = computed(() => {
   const out: number[] = []
   for (let v = 0; v <= budgetMB.value; v += 50) out.push(v)
@@ -39,7 +37,6 @@ const ticks = computed(() => {
 
 const pollSeconds = computed(() => pollIntervalMs.value / 1000)
 
-// Courbe des dernières mesures (serveur + navigateur).
 const CHART_W = 600
 const CHART_H = 160
 
@@ -266,7 +263,6 @@ h1 {
   background: var(--negative);
 }
 
-/* Signature : valeurs d'afficheur, chiffres en mono et unité en petit. */
 .ro {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;

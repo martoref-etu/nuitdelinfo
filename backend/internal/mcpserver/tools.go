@@ -18,12 +18,9 @@ func ptr[T any](v T) *T { return &v }
 var (
 	readOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)}
 	action   = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
-	// Actions sensibles : confirmation humaine obligatoire.
+
 	sensitive = &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(false)}
 )
-
-// ---------------------------------------------------------------------------
-// Tools de lecture
 
 type noInput struct{}
 
@@ -177,9 +174,6 @@ func (s *Server) registerReadTools(srv *mcp.Server) {
 		return result(s.svc.Weather(ctx, lat, lon))
 	})
 }
-
-// ---------------------------------------------------------------------------
-// Tools d'action
 
 type planMissionInput struct {
 	TemplateID  string `json:"template_id" jsonschema:"identifiant du protocole (voir list_mission_templates), ex. sortie-extravehiculaire"`
@@ -446,9 +440,6 @@ func (s *Server) registerWriteTools(srv *mcp.Server) {
 	})
 }
 
-// confirmThen demande une confirmation humaine avant d'exécuter run :
-// d'abord par elicitation (le client affiche une question à l'utilisateur),
-// sinon par un code affiché sur l'écran du QG.
 func (s *Server) confirmThen(ctx context.Context, req *mcp.CallToolRequest, tool, summary, explorerID string, run func(context.Context) (any, error)) (*mcp.CallToolResult, any, error) {
 	exec := func(ctx context.Context) (any, error) {
 		v, err := run(ctx)
@@ -528,9 +519,6 @@ func errors2(errs ...error) error {
 	}
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Prompt
 
 func (s *Server) registerPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{

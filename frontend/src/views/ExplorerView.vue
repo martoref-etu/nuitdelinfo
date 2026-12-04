@@ -17,7 +17,6 @@ import { useTour, type TourStep } from '@/composables/useTour'
 import { ACTIVITY_LABEL, LEVEL_LABEL, SEVERITY_LABEL, STATUS_LABEL, ago, clockTime, distance } from '@/utils/format'
 import { formatNumber } from '@/utils/memory'
 
-// Le test n'est téléchargé que lorsqu'on l'ouvre.
 const VigilanceTest = defineAsyncComponent(() => import('@/components/VigilanceTest.vue'))
 
 const LAST_KEY = 'namib:explorer-id'
@@ -27,9 +26,6 @@ const explorerId = computed(() => {
   const id = route.params.id
   return typeof id === 'string' && id ? id : null
 })
-
-// ---------------------------------------------------------------------------
-// Choix de l'explorateur (quand l'URL n'en donne pas)
 
 const explorers = shallowRef<ExplorerView[] | null>(null)
 const pickerError = shallowRef<string | null>(null)
@@ -47,12 +43,8 @@ async function loadExplorers(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Tableau de bord
-
 const vigilancePrompt = shallowRef<string | null>(null)
 const showVigilance = shallowRef(false)
-// Incrémenté à chaque événement : le panneau mission relit sa préparation.
 const refreshKey = shallowRef(0)
 
 const { data, error, connected, refresh } = useLiveData<Cockpit>(
@@ -67,7 +59,6 @@ const { data, error, connected, refresh } = useLiveData<Cockpit>(
         navigator.vibrate?.([120, 80, 120])
         return false
       }
-      // Les confirmations et actions IA concernent l'écran du QG.
       if (e.type === 'confirmation_request' || e.type === 'ai_action') return false
       refreshKey.value++
     },
@@ -84,18 +75,14 @@ const alerts = computed(() =>
 )
 const nextHours = computed(() => cockpit.value?.weather.hourly.slice(1, 7) ?? [])
 
-// Voix et vibration pour chaque nouvelle alerte.
 const { flag: voiceOn, toggle: toggleVoice } = useVoicePref()
 const { canSpeak, test: testVoice } = useAlertVoice(computed(() => cockpit.value?.alerts))
 
-// Le téléphone rend compte au QG (position, batterie, chute), hors ligne compris.
 const { flag: shareOn, toggle: toggleShare, set: setShare } = useSharePref()
-// Économie de batterie : choisie à la main, ou automatique sous 30 %.
 const { ecoMode: saverOn, toggleEcoMode: toggleSaver, lowPower, batteryLow } = useEcoMode()
 const { lastSentAt, gpsError, fallDetected, saving } = useTelemetrySender(explorerId, shareOn, lowPower)
 const { queue, online, send } = useOutbox()
 
-// Boussole : capteur du téléphone, sinon cap calculé nord en haut.
 const compass = useCompass()
 const heading = compass.heading
 const compassState = compass.state
@@ -109,7 +96,6 @@ const turnHint = computed(() => {
   return d > 0 ? `${Math.round(d)}° à droite` : `${Math.round(-d)}° à gauche`
 })
 
-// SOS : maintenu 2 s, mis en file s'il n'y a pas de réseau.
 const sosState = shallowRef<'idle' | 'sending' | 'sent' | 'queued'>('idle')
 const sosSentAt = shallowRef<string | null>(null)
 const sosError = shallowRef<string | null>(null)
@@ -133,7 +119,6 @@ async function sendSos(): Promise<void> {
   }
 }
 
-// Le SOS mis en file est parti : on le signale dès que la file se vide.
 watch(
   () => queue.value.some((q) => q.kind === 'sos'),
   (has, had) => {
@@ -160,7 +145,6 @@ watch(
       try {
         localStorage.setItem(LAST_KEY, id)
       } catch {
-        // Stockage indisponible : rien de grave.
       }
     } else {
       void loadExplorers()
@@ -184,7 +168,6 @@ const linkLabel = computed(() => {
   return connected.value ? 'le QG vous suit en direct' : 'liaison avec le QG en cours…'
 })
 
-// Visite guidée : à la première ouverture du téléphone, une fois l'écran chargé.
 const tourReady = computed(() => cockpit.value !== null)
 const tour = useTour('explorateur', tourReady)
 const tourSteps = computed<TourStep[]>(() => [
@@ -227,7 +210,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 </script>
 
 <template>
-  <!-- Choix de l'explorateur -->
   <section v-if="!explorerId" class="picker" aria-labelledby="picker-title">
     <h1 id="picker-title" class="page-title">Qui êtes-vous ?</h1>
     <p class="page-sub">Touchez votre nom. Ce téléphone s'en souviendra la prochaine fois.</p>
@@ -247,7 +229,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
     </ul>
   </section>
 
-  <!-- Tableau de bord du téléphone -->
   <div v-else class="cockpit">
     <p v-if="error && !cockpit" class="error-note">Tableau de bord indisponible : {{ error }}</p>
     <p v-else-if="!cockpit" class="empty-note">Chargement…</p>
@@ -266,7 +247,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
         <RouterLink to="/explorateur" class="switch-link">Ce n'est pas moi</RouterLink>
       </header>
 
-      <!-- Ce qu'il faut savoir tout de suite, et le geste d'urgence à côté -->
       <div class="now">
         <section class="headline" data-tour="headline" :data-level="cockpit.level" aria-live="polite">
           <span class="headline-level">{{ LEVEL_LABEL[cockpit.level] }}</span>
@@ -296,7 +276,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
       />
 
       <div class="grid">
-        <!-- Alertes et dangers -->
         <section class="card alerts" aria-labelledby="alerts-title">
           <h2 id="alerts-title" class="card-title">Alertes<span class="count">{{ alerts.length }}</span></h2>
           <ul v-if="alerts.length" class="rows">
@@ -323,7 +302,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
           </template>
         </section>
 
-        <!-- Retour au camp : le grand cadran -->
         <section class="card camp" data-tour="camp" aria-labelledby="camp-title">
           <div class="card-head">
             <h2 id="camp-title" class="card-title">Retour au camp</h2>
@@ -390,7 +368,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
           @changed="refresh"
         />
 
-        <!-- Constantes et météo -->
         <section class="card status" aria-labelledby="vitals-title">
           <div class="card-head">
             <h2 id="vitals-title" class="card-title">Vous et la météo</h2>
@@ -451,7 +428,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
         </section>
       </div>
 
-      <!-- Réglages : utiles, mais jamais au même niveau que l'urgence -->
       <section class="settings" data-tour="settings" aria-labelledby="phone-title">
         <h2 id="phone-title" class="settings-title">Ce téléphone<span class="sub-meta">{{ online ? 'réseau présent' : 'sans réseau' }}</span></h2>
         <div class="toggles">
@@ -512,7 +488,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   color: var(--accent);
 }
 
-/* Choix */
 .picker {
   max-width: 560px;
 }
@@ -562,7 +537,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   color: var(--text-2);
 }
 
-/* Tableau de bord */
 .cockpit {
   display: flex;
   flex-direction: column;
@@ -586,7 +560,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   text-underline-offset: 3px;
 }
 
-/* Maintenant : l'état en grand, le SOS à portée de pouce */
 .now {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -665,7 +638,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   color: var(--accent);
 }
 
-/* Grille : alertes et cadran en haut, mission et état en dessous */
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -689,7 +661,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   margin-bottom: 16px;
 }
 
-/* Cadran */
 .camp-body {
   display: flex;
   align-items: center;
@@ -774,7 +745,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   gap: 24px;
 }
 
-/* Listes */
 .rows {
   list-style: none;
   margin: 0;
@@ -856,7 +826,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   color: var(--muted);
 }
 
-/* État et météo */
 .vitals {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
@@ -911,7 +880,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   border-top: 1px solid var(--hairline);
 }
 
-/* Réglages du téléphone : une section calme, sans carte */
 .settings {
   padding-top: 24px;
   border-top: 1px solid var(--hairline-2);
@@ -990,7 +958,6 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   transform: translateX(18px);
 }
 
-/* Téléphone : une colonne, dans l'ordre de l'urgence */
 @media (max-width: 900px) {
   .now {
     grid-template-columns: minmax(0, 1fr);

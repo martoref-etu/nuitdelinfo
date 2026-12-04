@@ -1,10 +1,3 @@
-/**
- * Relief stylisé autour du camp : courbes de niveau calculées une fois, en SVG.
- * Pas de tuiles ni de bibliothèque de cartes : quelques kilo-octets de chemins.
- *
- * Le relief est déterministe (graine tirée des coordonnées du camp) et défini
- * en mètres autour du camp : il ne bouge pas quand l'échelle change.
- */
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
@@ -35,7 +28,6 @@ export function makeTerrain(lat: number, lon: number): (x: number, y: number) =>
       h: (rand() < 0.3 ? -1 : 1) * (40 + rand() * 90),
     })
   }
-  // Dunes : longues ondulations orientées par le vent dominant.
   const windA = rand() * Math.PI
   const ca = Math.cos(windA)
   const sa = Math.sin(windA)
@@ -53,14 +45,9 @@ export function makeTerrain(lat: number, lon: number): (x: number, y: number) =>
 }
 
 export interface ContourSet {
-  /** Un chemin par niveau ; `index` marque une courbe maîtresse (une sur quatre). */
   levels: { d: string; index: boolean }[]
 }
 
-/**
- * Courbes de niveau par carrés marchants sur une grille grossière.
- * `toPx` convertit des mètres (x vers l'est, y vers le nord) en pixels.
- */
 export function contours(
   height: (x: number, y: number) => number,
   extent: { minX: number; maxX: number; minY: number; maxY: number },
@@ -104,7 +91,6 @@ export function contours(
           (at(i + 1, j + 1) > level ? 2 : 0) |
           (at(i, j + 1) > level ? 1 : 0)
         if (c === 0 || c === 15) continue
-        // Arêtes : 0 haut, 1 droite, 2 bas, 3 gauche.
         const e = [
           () => point(i, j, i + 1, j),
           () => point(i + 1, j, i + 1, j + 1),
@@ -129,7 +115,6 @@ export function contours(
   return { levels }
 }
 
-// Cas des carrés marchants (bits : haut-gauche 8, haut-droit 4, bas-droit 2, bas-gauche 1).
 const SEGMENTS: Record<number, [number, number]> = {
   1: [2, 3],
   2: [1, 2],
@@ -145,7 +130,6 @@ const SEGMENTS: Record<number, [number, number]> = {
   14: [2, 3],
 }
 
-/** Valeur « ronde » juste au-dessus : 1, 2, 2,5 ou 5 × 10ⁿ. */
 export function niceCeil(v: number): number {
   const p = 10 ** Math.floor(Math.log10(v))
   for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p

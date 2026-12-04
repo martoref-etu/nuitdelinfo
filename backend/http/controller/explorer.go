@@ -10,13 +10,10 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Explorer gère les explorateurs, leur télémétrie et leur cockpit.
 type Explorer struct{ base }
 
-// NewExplorer crée le contrôleur.
 func NewExplorer(svc *service.Service) *Explorer { return &Explorer{base{Svc: svc}} }
 
-// RegisterRoutes enregistre les routes /explorers.
 func (c *Explorer) RegisterRoutes(router *goyave.Router) {
 	r := router.Subrouter("/explorers")
 	r.Get("/", c.Index)
@@ -29,12 +26,10 @@ func (c *Explorer) RegisterRoutes(router *goyave.Router) {
 	r.Post("/{id}/sos", c.SOS).ValidateBody(c.SOSRules)
 }
 
-// Index liste les explorateurs.
 func (c *Explorer) Index(response *goyave.Response, _ *goyave.Request) {
 	response.JSON(http.StatusOK, c.Svc.ListExplorers())
 }
 
-// CreateRules valide la création d'un explorateur.
 func (c *Explorer) CreateRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -43,7 +38,6 @@ func (c *Explorer) CreateRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Create ajoute un explorateur.
 func (c *Explorer) Create(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Name string `json:"name"`
@@ -52,7 +46,6 @@ func (c *Explorer) Create(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusCreated, c.Svc.CreateExplorer(in.Name, in.Role))
 }
 
-// Show renvoie un explorateur.
 func (c *Explorer) Show(response *goyave.Response, request *goyave.Request) {
 	e, err := c.Svc.GetExplorer(request.RouteParams["id"])
 	if err != nil {
@@ -62,7 +55,6 @@ func (c *Explorer) Show(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, e)
 }
 
-// Cockpit renvoie le tableau de bord complet de l'explorateur.
 func (c *Explorer) Cockpit(response *goyave.Response, request *goyave.Request) {
 	cp, err := c.Svc.Cockpit(request.Context(), request.RouteParams["id"])
 	if err != nil {
@@ -72,14 +64,12 @@ func (c *Explorer) Cockpit(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, cp)
 }
 
-// HistoryRules valide la requête d'historique.
 func (c *Explorer) HistoryRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: "limit", Rules: v.List{v.Int(), v.Between(1, 1000)}},
 	}
 }
 
-// History renvoie les derniers points de télémétrie.
 func (c *Explorer) History(response *goyave.Response, request *goyave.Request) {
 	limit, _ := request.Query["limit"].(int)
 	h, err := c.Svc.History(request.RouteParams["id"], limit)
@@ -90,7 +80,6 @@ func (c *Explorer) History(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusOK, h)
 }
 
-// TelemetryRules valide un échantillon de télémétrie.
 func (c *Explorer) TelemetryRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -106,7 +95,6 @@ func (c *Explorer) TelemetryRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Telemetry reçoit un échantillon envoyé par le téléphone.
 func (c *Explorer) Telemetry(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Lat       *float64 `json:"lat"`
@@ -127,7 +115,6 @@ func (c *Explorer) Telemetry(response *goyave.Response, request *goyave.Request)
 	response.JSON(http.StatusOK, res)
 }
 
-// VigilanceRules valide un résultat de test de réaction.
 func (c *Explorer) VigilanceRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Required(), v.Object()}},
@@ -139,7 +126,6 @@ func (c *Explorer) VigilanceRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// Vigilance enregistre un test de réaction.
 func (c *Explorer) Vigilance(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		ReactionMs int  `json:"reactionMs"`
@@ -153,7 +139,6 @@ func (c *Explorer) Vigilance(response *goyave.Response, request *goyave.Request)
 	response.JSON(http.StatusOK, res)
 }
 
-// SOSRules valide un SOS (message facultatif).
 func (c *Explorer) SOSRules(_ *goyave.Request) v.RuleSet {
 	return v.RuleSet{
 		{Path: v.CurrentElement, Rules: v.List{v.Object()}},
@@ -161,7 +146,6 @@ func (c *Explorer) SOSRules(_ *goyave.Request) v.RuleSet {
 	}
 }
 
-// SOS déclenche une alerte critique.
 func (c *Explorer) SOS(response *goyave.Response, request *goyave.Request) {
 	in := bind[struct {
 		Message string `json:"message"`
@@ -174,7 +158,6 @@ func (c *Explorer) SOS(response *goyave.Response, request *goyave.Request) {
 	response.JSON(http.StatusCreated, a)
 }
 
-// field renvoie la valeur d'un champ voisin dans l'objet en cours de validation.
 func field(ctx *v.Context, name string) any {
 	if m, ok := ctx.Parent.(map[string]any); ok {
 		return m[name]

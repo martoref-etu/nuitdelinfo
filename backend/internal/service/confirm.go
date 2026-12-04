@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// Événements liés aux actions faites par une IA.
 const (
 	EventAIAction            = "ai_action"
 	EventConfirmationRequest = "confirmation_request"
@@ -23,9 +22,6 @@ const (
 	maxPendingConfirmed = 20
 )
 
-// PendingAction est une action sensible demandée par une IA, en attente d'une
-// confirmation humaine. Le code n'est affiché que sur l'écran du QG : l'IA ne
-// le connaît pas et doit le demander à l'utilisateur.
 type PendingAction struct {
 	ID         string    `json:"id"`
 	Summary    string    `json:"summary"`
@@ -42,8 +38,6 @@ type confirmations struct {
 	pending map[string]*PendingAction
 }
 
-// RequestConfirmation met une action en attente et affiche son code au QG.
-// Renvoie l'identifiant de la demande (sans le code).
 func (s *Service) RequestConfirmation(summary, explorerID string, run func(context.Context) (any, error)) (id string, expiresAt time.Time) {
 	c := &s.confirm
 	c.mu.Lock()
@@ -58,7 +52,7 @@ func (s *Service) RequestConfirmation(summary, explorerID string, run func(conte
 		}
 	}
 	if len(c.pending) >= maxPendingConfirmed {
-		// On retire la plus ancienne demande.
+
 		var oldest *PendingAction
 		for _, p := range c.pending {
 			if oldest == nil || p.ExpiresAt.Before(oldest.ExpiresAt) {
@@ -81,7 +75,6 @@ func (s *Service) RequestConfirmation(summary, explorerID string, run func(conte
 	return p.ID, p.ExpiresAt
 }
 
-// ListConfirmations renvoie les demandes en attente (avec leur code), pour l'écran du QG.
 func (s *Service) ListConfirmations() []PendingAction {
 	c := &s.confirm
 	c.mu.Lock()
@@ -97,8 +90,6 @@ func (s *Service) ListConfirmations() []PendingAction {
 	return out
 }
 
-// Confirm exécute l'action si le code est le bon. Après 3 essais faux, la
-// demande est annulée.
 func (s *Service) Confirm(ctx context.Context, id, code string) (any, error) {
 	c := &s.confirm
 	c.mu.Lock()
@@ -124,7 +115,6 @@ func (s *Service) Confirm(ctx context.Context, id, code string) (any, error) {
 	return p.run(ctx)
 }
 
-// ReportAIAction signale au QG une action faite par une IA (traçabilité).
 func (s *Service) ReportAIAction(tool, summary string) {
 	s.log.Info("Action IA", "tool", tool, "summary", summary)
 	s.Events.Publish(Event{Type: EventAIAction, Data: map[string]string{"tool": tool, "summary": summary}})

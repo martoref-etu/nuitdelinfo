@@ -9,7 +9,6 @@ const { available: tourAvailable, start: startTour } = useTourButton()
 
 const route = useRoute()
 
-// Actif selon la route et non selon l'URL : /explorateur/:id garde « Explorateur » allumé.
 const NAV = [
   { name: 'qg', to: '/', label: 'QG', short: 'QG' },
   { name: 'explorateur', to: '/explorateur', label: 'Explorateur', short: 'Explorateur' },
@@ -94,7 +93,6 @@ onUnmounted(() => {
 <style>
 :root {
   color-scheme: light;
-  /* Papier de carte topographique : clair, lisible au vidéoprojecteur comme en plein jour. */
   --bg: #f5f3ee;
   --surface: #fffefb;
   --surface-2: #eeebe4;
@@ -103,7 +101,6 @@ onUnmounted(() => {
   --text: #1f1b16;
   --text-2: #544b40;
   --muted: #6f665b;
-  /* Ambre foncé : lisible aussi comme texte sur le papier (≥ 4,5:1). */
   --accent: #b25f00;
   --positive: #15803d;
   --negative: #c8261d;
@@ -116,8 +113,6 @@ onUnmounted(() => {
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Lampe rouge : tout en rouge sur noir, la vision de nuit reste intacte.
-   Les voyants se lisent alors par la forme (plein / vide), plus par la couleur. */
 html[data-night='true'] {
   color-scheme: dark;
   --map-bg: #050000;
@@ -160,7 +155,6 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-/* Briques partagées par les vues QG et explorateur. */
 .card {
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -169,7 +163,6 @@ a:focus-visible {
   min-width: 0;
 }
 
-/* Titre de section : le nom, puis le nombre en petit, jamais de boîte autour. */
 .card-head {
   display: flex;
   justify-content: space-between;
@@ -199,7 +192,6 @@ a:focus-visible {
   text-align: right;
 }
 
-/* Valeurs d'afficheur : chiffres en mono, unité en petit. */
 .ro {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -275,7 +267,6 @@ a:focus-visible {
   cursor: default;
 }
 
-/* Texte coloré selon le niveau : jamais de pastille, seulement le mot. */
 [data-level='attention'],
 [data-severity='warning'] {
   color: var(--accent);
@@ -304,7 +295,6 @@ a:focus-visible {
   background: var(--accent);
 }
 
-/* Mode Ailes Légères : coupe les transitions, animations et effets coûteux en RAM/GPU */
 html[data-eco='true'] *,
 html[data-eco='true'] *::before,
 html[data-eco='true'] *::after {

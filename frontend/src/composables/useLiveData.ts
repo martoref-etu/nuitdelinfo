@@ -3,7 +3,6 @@ import { api, errorMessage, isAbort } from '@/api/client'
 import type { StreamEvent } from '@/api/types'
 import { useEcoMode, useVisibilityAwareInterval } from '@/composables/useMemoryGuard'
 
-/** Types d'événements diffusés par /api/events. */
 export const EVENT_TYPES = [
   'explorer',
   'mission',
@@ -15,28 +14,14 @@ export const EVENT_TYPES = [
 ] as const
 
 interface LiveOptions {
-  /** URL du flux SSE (null = pas de flux). */
   stream: () => string | null
-  /**
-   * Appelé pour chaque événement. Renvoyer false évite de recharger la
-   * ressource (l'événement a été traité sur place).
-   */
   onEvent?: (e: StreamEvent) => boolean | void
 }
 
 const REFRESH_DEBOUNCE_MS = 400
-// Filet de sécurité : les durées restantes avancent même sans événement.
 const POLL_MS = 30_000
 const ECO_POLL_MS = 60_000
 
-/**
- * Une ressource JSON tenue à jour par le flux temps réel.
- *
- * - Un seul fetch en vol (AbortController), rechargements regroupés.
- * - Le flux SSE est fermé quand l'onglet est caché et rouvert au retour,
- *   suivi d'un rechargement : pas de connexion ni de file d'attente inutiles.
- * - shallowRef : l'objet est remplacé en bloc, pas de Proxies profonds.
- */
 export function useLiveData<T>(url: () => string | null, options: LiveOptions) {
   const { lowPower: ecoMode } = useEcoMode()
   const data = shallowRef<T | null>(null)
@@ -102,7 +87,6 @@ export function useLiveData<T>(url: () => string | null, options: LiveOptions) {
       connected.value = true
     }
     s.onerror = () => {
-      // EventSource se reconnecte seul (retry: 3000 côté serveur).
       connected.value = false
     }
   }

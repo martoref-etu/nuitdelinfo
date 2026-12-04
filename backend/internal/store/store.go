@@ -1,8 +1,3 @@
-// Package store persiste l'état de l'application dans un simple fichier JSON.
-//
-// Pas de base de données : tout tient en mémoire (quelques centaines de Ko)
-// et est écrit sur disque de façon atomique. Ça garde l'image Docker minuscule
-// et la consommation mémoire très basse.
 package store
 
 import (
@@ -15,7 +10,6 @@ import (
 	"nuitdelinfo/backend/internal/model"
 )
 
-// State est l'ensemble des données persistées.
 type State struct {
 	Explorers map[string]*model.Explorer        `json:"explorers"`
 	Templates map[string]*model.MissionTemplate `json:"templates"`
@@ -24,7 +18,6 @@ type State struct {
 	Hazards   map[string]*model.Hazard          `json:"hazards"`
 }
 
-// NewState renvoie un état vide.
 func NewState() *State {
 	return &State{
 		Explorers: map[string]*model.Explorer{},
@@ -35,8 +28,6 @@ func NewState() *State {
 	}
 }
 
-// Load lit l'état depuis path. Si le fichier n'existe pas, renvoie un état vide
-// et found=false.
 func Load(path string) (st *State, found bool, err error) {
 	st = NewState()
 	data, err := os.ReadFile(path)
@@ -49,7 +40,7 @@ func Load(path string) (st *State, found bool, err error) {
 	if err := json.Unmarshal(data, st); err != nil {
 		return nil, false, err
 	}
-	// Les maps peuvent être nulles si le fichier a été édité à la main.
+
 	empty := NewState()
 	if st.Explorers == nil {
 		st.Explorers = empty.Explorers
@@ -66,7 +57,6 @@ func Load(path string) (st *State, found bool, err error) {
 	return st, true, nil
 }
 
-// Save écrit data (déjà sérialisé) dans path de façon atomique.
 func Save(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

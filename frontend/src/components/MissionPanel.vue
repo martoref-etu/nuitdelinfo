@@ -5,13 +5,6 @@ import type { ChecklistItem, Mission, MissionProgress, MissionTemplate, Readines
 import { useOutbox } from '@/composables/useOutbox'
 import { clockTime, duration, CATEGORY_LABEL } from '@/utils/format'
 
-/**
- * La mission, façon pré-vol d'avion :
- * - avant le départ, les vérifications automatiques sont des voyants, les
- *   éléments à vérifier soi-même des interrupteurs, et « Départ » reste
- *   verrouillé tant que le QG ne dit pas que tout est prêt ;
- * - pendant la sortie, la check-list et le retour au camp.
- */
 const props = defineProps<{ explorerId: string; active: MissionProgress | null; refreshKey: number }>()
 const emit = defineEmits<{ changed: [] }>()
 
@@ -66,14 +59,10 @@ watch(() => [props.explorerId, props.active?.id ?? null, props.refreshKey], load
 
 onUnmounted(() => controller?.abort())
 
-// ---------------------------------------------------------------------------
-// Check-list
-
 const mission = computed<Mission | null>(() => props.active ?? planned.value)
 const pending = shallowRef<ReadonlySet<string>>(new Set())
 const actionError = shallowRef<string | null>(null)
 const queuedNote = shallowRef<string | null>(null)
-// Coches faites hors ligne, affichées en attendant la confirmation du serveur.
 const local = shallowRef<ReadonlyMap<string, boolean>>(new Map())
 
 function isDone(item: ChecklistItem): boolean {
@@ -121,9 +110,6 @@ async function toggle(item: ChecklistItem): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Départ, retour
-
 const busy = shallowRef(false)
 const startBlockers = shallowRef<Readiness['blockers']>([])
 
@@ -164,9 +150,6 @@ async function backAtCamp(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Préparer une sortie quand rien n'est prévu
-
 const templates = shallowRef<MissionTemplate[] | null>(null)
 const templateId = shallowRef('')
 
@@ -205,7 +188,6 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
 
 <template>
   <section class="card mission" aria-labelledby="mission-title">
-    <!-- En sortie -->
     <template v-if="active">
       <div class="card-head">
         <h2 id="mission-title" class="card-title">{{ active.title }}</h2>
@@ -230,7 +212,6 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
       </div>
     </template>
 
-    <!-- Pré-vol -->
     <template v-else-if="planned">
       <div class="card-head">
         <h2 id="mission-title" class="card-title">Pré-vol · {{ planned.title }}</h2>
@@ -246,7 +227,6 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
       <p v-if="readiness" class="summary" :data-level="readiness.ready ? undefined : 'attention'">{{ readiness.summary }}</p>
     </template>
 
-    <!-- Rien de prévu -->
     <template v-else-if="loaded">
       <div class="card-head">
         <h2 id="mission-title" class="card-title">Mission</h2>
@@ -263,7 +243,6 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
       <button v-else type="button" class="btn big plan-open" @click="openPlanner">Préparer une sortie</button>
     </template>
 
-    <!-- Éléments à vérifier soi-même : interrupteurs -->
     <ul v-if="mission" class="switches">
       <li v-for="item in active ? mission.checklist : manualItems" :key="item.id">
         <button
@@ -324,7 +303,6 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
   margin-bottom: 12px;
 }
 
-/* Voyants : un carré allumé, éteint, ou cerclé de rouge si critique. */
 .lamps {
   list-style: none;
   display: grid;
@@ -388,7 +366,6 @@ function lamp(item: ChecklistItem): 'on' | 'off' | 'fault' {
   border-top: 1px solid var(--hairline);
 }
 
-/* Lignes de 56 px : se manipulent avec des gants. */
 .row {
   appearance: none;
   width: 100%;

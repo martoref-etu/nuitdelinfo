@@ -1,7 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-// Chaque vue est un chunk séparé, chargé à la première visite seulement :
-// le téléphone de l'explorateur ne télécharge ni le QG ni l'écran mémoire.
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [

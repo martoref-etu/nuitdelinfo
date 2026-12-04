@@ -16,24 +16,10 @@ interface MotionCtor {
 }
 
 const SEND_MS = 30_000
-// Économie : une position peu précise (antennes, Wi-Fi) toutes les 2 min,
-// le GPS s'éteint entre deux mesures. C'est lui qui vide la batterie.
 const SAVER_SEND_MS = 120_000
-// Chute : une phase de quasi-apesanteur suivie d'un choc, en moins d'une seconde.
-const FREE_FALL = 3 // m/s²
-const IMPACT = 25 // m/s²
+const FREE_FALL = 3
+const IMPACT = 25
 
-/**
- * Le téléphone de l'explorateur rend compte au QG : position, batterie,
- * activité, chute. Les envois passent par la boîte d'envoi hors ligne.
- *
- * Le minuteur n'est volontairement pas suspendu quand l'onglet est caché :
- * c'est le fil de vie de l'explorateur (le navigateur le ralentit de lui-même).
- *
- * En économie (`lowPower`), le GPS n'est plus suivi en continu : une mesure
- * ponctuelle et peu précise précède chaque envoi, espacés de 2 min.
- * La détection de chute reste active : c'est elle qui sauve.
- */
 export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<boolean>, lowPower: Ref<boolean>) {
   const { send } = useOutbox()
   const lastSentAt = shallowRef<number | null>(null)
@@ -92,7 +78,6 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
       await send('telemetry', 'POST', `/api/explorers/${enc(id)}/telemetry`, body)
       lastSentAt.value = Date.now()
     } catch {
-      // Refus de l'API (valeur hors bornes) : le prochain envoi réessaiera.
     }
   }
 
@@ -120,7 +105,6 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
     gpsError.value = err.code === err.PERMISSION_DENIED ? 'GPS refusé' : 'GPS indisponible'
   }
 
-  /** Économie : une mesure ponctuelle, puis l'envoi (même si elle échoue). */
   function fixThenReport(): void {
     const myRun = runId
     if (!('geolocation' in navigator)) {
@@ -164,12 +148,10 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
       if (myRun !== runId) return
       battery = null
     }
-    // iOS : la permission des capteurs se demande sur un geste (le bouton qui active le partage).
     const motion = window.DeviceMotionEvent as unknown as MotionCtor | undefined
     try {
       if (typeof motion?.requestPermission === 'function') await motion.requestPermission()
     } catch {
-      // Pas de détection de chute, le reste fonctionne.
     }
     if (myRun !== runId) return
     window.addEventListener('devicemotion', onMotion)
@@ -179,7 +161,6 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
       return
     }
     timer = window.setInterval(() => void report(), SEND_MS)
-    // Premier envoi dès que le GPS a répondu (ou au bout de 5 s).
     initialTimer = window.setTimeout(() => {
       initialTimer = null
       void report()

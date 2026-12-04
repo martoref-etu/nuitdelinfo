@@ -127,12 +127,10 @@ func TestStartMissionNeedsReadinessAndHumanCode(t *testing.T) {
 		t.Errorf("CreatedBy = %q", m.CreatedBy)
 	}
 
-	// Check-list incomplète : l'IA ne peut pas démarrer.
 	if out, isErr = call(t, cs, "start_mission", map[string]any{"mission_id": m.ID}); !isErr || !strings.Contains(out, "Départ impossible") {
 		t.Fatalf("départ accepté malgré une check-list incomplète : %s", out)
 	}
 
-	// On rend la mission prête.
 	lat, lon, acc, bat := 44.914, 4.916, 5.0, 95
 	if _, err := e.svc.IngestTelemetry(m.ExplorerID, service.TelemetryInput{Lat: &lat, Lon: &lon, Accuracy: &acc, Battery: &bat}); err != nil {
 		t.Fatal(err)
@@ -147,18 +145,15 @@ func TestStartMissionNeedsReadinessAndHumanCode(t *testing.T) {
 	}
 	r, _ := e.svc.Readiness(context.Background(), m.ID)
 	if !r.Ready {
-		// La météo simulée annonce un orage certains jours : la mission ne peut
-		// alors pas partir, et la suite du test n'a pas de sens.
+
 		t.Skipf("mission pas prête (météo simulée ?) : %+v", r.Blockers)
 	}
 
-	// Le client de test ne gère pas l'elicitation : repli sur le code du QG.
 	out, isErr = call(t, cs, "start_mission", map[string]any{"mission_id": m.ID})
 	if isErr || !strings.Contains(out, "confirmation_requise") {
 		t.Fatalf("confirmation attendue : %s", out)
 	}
-	// La consigne du serveur doit arriver intacte : sans elle, l'IA ne sait
-	// pas qu'il faut demander le code puis appeler confirm_action.
+
 	if strings.Contains(out, masked) || !strings.Contains(out, "appelle confirm_action") {
 		t.Fatalf("consigne de confirmation masquée ou absente :\n%s", out)
 	}

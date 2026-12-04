@@ -1,16 +1,3 @@
-// Package mcpserver expose l'application aux assistants IA via le Model Context
-// Protocol (transport Streamable HTTP, sur /mcp).
-//
-// Les tools appellent exactement la même couche métier que l'API REST.
-// Garde-fous :
-//   - authentification par jeton Bearer, avec deux niveaux (lecture / action) ;
-//   - un jeton en lecture seule ne voit même pas les tools d'action ;
-//   - vérification des entrées, puis les mêmes contrôles métier que l'API ;
-//   - confirmation humaine avant une action sensible (elicitation MCP, ou code
-//     affiché sur l'écran du QG que l'IA doit demander à l'utilisateur) ;
-//   - textes saisis par des humains renvoyés comme données, et masqués s'ils
-//     ressemblent à une consigne adressée à une IA (injection de prompt) ;
-//   - limitation de débit par jeton, et chaque action est signalée au QG.
 package mcpserver
 
 import (
@@ -31,16 +18,14 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Scopes des jetons.
 const (
 	ScopeRead  = "read"
 	ScopeWrite = "write"
 )
 
-// Config du serveur MCP.
 type Config struct {
-	Token     string // jeton lecture + action
-	ReadToken string // jeton lecture seule (facultatif)
+	Token     string
+	ReadToken string
 	Version   string
 }
 
@@ -50,18 +35,15 @@ type token struct {
 	scopes []string
 }
 
-// Server est le serveur MCP de l'application.
 type Server struct {
 	svc     *service.Service
 	log     *gslog.Logger
 	tokens  []token
-	full    *mcp.Server // tous les tools
-	read    *mcp.Server // tools de lecture uniquement
+	full    *mcp.Server
+	read    *mcp.Server
 	limiter *limiter
 }
 
-// New crée le serveur MCP. Si aucun jeton n'est configuré, un jeton aléatoire
-// est généré et affiché dans les logs (pratique en développement).
 func New(svc *service.Service, log *gslog.Logger, cfg Config) *Server {
 	s := &Server{svc: svc, log: log, limiter: newLimiter(120, time.Minute)}
 	if cfg.Token == "" && cfg.ReadToken == "" {
@@ -90,7 +72,6 @@ func New(svc *service.Service, log *gslog.Logger, cfg Config) *Server {
 	return s
 }
 
-// Handler renvoie le handler HTTP à monter sur /mcp.
 func (s *Server) Handler() http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		if ti := auth.TokenInfoFromContext(r.Context()); ti != nil && slices.Contains(ti.Scopes, ScopeWrite) {
@@ -115,15 +96,13 @@ func (s *Server) verify(_ context.Context, raw string, _ *http.Request) (*auth.T
 	sum := sha256.Sum256([]byte(raw))
 	for _, t := range s.tokens {
 		if subtle.ConstantTimeCompare(sum[:], t.hash[:]) == 1 {
-			// UserID lie la session MCP au jeton : impossible de reprendre la
-			// session de quelqu'un d'autre avec un autre jeton.
+
 			return &auth.TokenInfo{Scopes: t.scopes, UserID: t.name}, nil
 		}
 	}
 	return nil, auth.ErrInvalidToken
 }
 
-// limiter : fenêtre fixe par jeton.
 type limiter struct {
 	mu     sync.Mutex
 	max    int

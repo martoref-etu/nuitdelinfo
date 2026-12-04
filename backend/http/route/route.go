@@ -1,4 +1,3 @@
-// Package route déclare toutes les routes de l'application.
 package route
 
 import (
@@ -20,8 +19,6 @@ import (
 	"nuitdelinfo/backend/internal/service"
 )
 
-// Register enregistre l'API REST sous /api, le serveur MCP sur /mcp et le
-// frontend embarqué sur le reste.
 func Register(svc *service.Service, dist fs.StatFS, mcpHandler http.Handler, memLimit int64) func(*goyave.Server, *goyave.Router) {
 	return func(_ *goyave.Server, router *goyave.Router) {
 		api := router.Subrouter("/api")
@@ -34,8 +31,6 @@ func Register(svc *service.Service, dist fs.StatFS, mcpHandler http.Handler, mem
 		api.Controller(controller.NewAlert(svc))
 		api.Controller(&controller.Metrics{MemLimit: memLimit, Precompressed: fsutil.FileExists(dist, "index.html.gz")})
 
-		// Serveur MCP (transport Streamable HTTP). Le handler du SDK gère
-		// lui-même le corps des requêtes : pas de middleware parse ici.
 		mcp := router.Subrouter("/mcp")
 		mcp.CORS(&cors.Options{
 			AllowedOrigins: []string{"*"},
@@ -52,10 +47,6 @@ func Register(svc *service.Service, dist fs.StatFS, mcpHandler http.Handler, mem
 	}
 }
 
-// spaHandler sert les fichiers statiques du frontend et renvoie index.html
-// pour toute route inconnue (compatible vue-router en mode history).
-// Les versions .gz pré-compressées au build sont servies telles quelles
-// aux navigateurs qui les acceptent : aucune compression à la volée.
 func spaHandler(dist fs.StatFS) goyave.Handler {
 	return func(response *goyave.Response, request *goyave.Request) {
 		path := strings.TrimPrefix(request.RouteParams["resource"], "/")
@@ -74,7 +65,7 @@ func spaHandler(dist fs.StatFS) goyave.Handler {
 		headers := response.Header()
 		headers.Set("X-Content-Type-Options", "nosniff")
 		if strings.HasPrefix(path, "assets/") {
-			// Les fichiers générés par Vite ont un hash dans leur nom.
+
 			headers.Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			headers.Set("Cache-Control", "no-cache")

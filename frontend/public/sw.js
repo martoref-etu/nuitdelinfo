@@ -1,11 +1,3 @@
-// Service worker du cockpit : l'application s'ouvre et affiche le dernier état
-// connu même sans réseau. Écrit à la main (pas de Workbox) pour rester minuscule.
-//
-// - Pages : réseau d'abord, sinon la coquille index.html en cache.
-// - /assets/* (noms hachés, immuables) : cache d'abord.
-// - Tableau de bord, missions, explorateurs : réseau d'abord, sinon dernière réponse.
-// - Flux SSE, écritures et MCP : jamais interceptés (la boîte d'envoi de l'app s'en charge).
-// Chaque cache est borné : il ne grossit pas au fil des déploiements.
 
 const VERSION = 'namib-v1'
 const SHELL = `${VERSION}-shell`
@@ -90,5 +82,4 @@ self.addEventListener('fetch', (event) => {
   if (CACHED_API.some((re) => re.test(url.pathname))) {
     event.respondWith(networkFirst(request, API, MAX_API))
   }
-  // Tout le reste (SSE /api/events, /mcp, métriques…) passe directement.
 })
