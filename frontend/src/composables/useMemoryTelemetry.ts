@@ -24,7 +24,7 @@ const NORMAL_INTERVAL_MS = 4000
 const ECO_INTERVAL_MS = 12000
 
 export function useMemoryTelemetry() {
-  const { ecoMode } = useEcoMode()
+  const { lowPower: ecoMode } = useEcoMode()
 
   // shallowRef évite les Proxies réactifs profonds sur des objets de télémétrie remplacés en bloc.
   const server = shallowRef<ServerMemoryMetrics | null>(null)

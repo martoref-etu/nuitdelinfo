@@ -2,8 +2,10 @@
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useNightMode } from '@/composables/usePrefs'
+import { useTourButton } from '@/composables/useTour'
 
 const { flag: night, toggle: toggleNight } = useNightMode()
+const { available: tourAvailable, start: startTour } = useTourButton()
 
 const route = useRoute()
 
@@ -56,11 +58,15 @@ onUnmounted(() => {
           {{ l.label }}
         </RouterLink>
       </nav>
+      <button v-if="tourAvailable" type="button" class="night" aria-label="Visite guidée" title="Revoir la visite guidée de cet écran" @click="startTour">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 11.2a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm1.2-4.1c-.5.3-.6.5-.6.9v.3H7.4V9c0-.9.4-1.4 1-1.8.5-.3.7-.5.7-.9 0-.5-.4-.8-1-.8s-1 .3-1.1.9L5.8 6.2C6 5 6.9 4.3 8.1 4.3c1.3 0 2.2.8 2.2 1.9 0 .9-.5 1.4-1.1 1.9Z" /></svg>
+        <span class="night-text">Visite guidée</span>
+      </button>
       <button
         type="button"
         class="night"
         :aria-pressed="night"
-        title="Lampe rouge : préserve la vision de nuit"
+        aria-label="Lampe rouge" title="Lampe rouge : préserve la vision de nuit, économise la batterie"
         @click="toggleNight"
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 10.2A5.5 5.5 0 0 1 5.8 3.5a5.5 5.5 0 1 0 6.7 6.7Z" /></svg>
@@ -104,6 +110,7 @@ onUnmounted(() => {
   --negative-soft: rgba(200, 38, 29, 0.08);
   --map-bg: #f1ebdd;
   --topo: #9c7046;
+  --scrim: rgba(20, 16, 12, 0.5);
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -114,6 +121,7 @@ html[data-night='true'] {
   color-scheme: dark;
   --map-bg: #050000;
   --topo: #8c2a1c;
+  --scrim: rgba(0, 0, 0, 0.75);
   --bg: #000;
   --surface: #0b0101;
   --surface-2: #170303;
@@ -461,7 +469,7 @@ html[data-eco='true'] *::after {
     margin-left: 0;
   }
 
-  .night {
+  .night:first-of-type {
     margin-left: auto;
   }
 }

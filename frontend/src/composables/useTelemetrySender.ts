@@ -16,6 +16,9 @@ interface MotionCtor {
 }
 
 const SEND_MS = 30_000
+// Économie : une position peu précise (antennes, Wi-Fi) toutes les 2 min,
+// le GPS s'éteint entre deux mesures. C'est lui qui vide la batterie.
+const SAVER_SEND_MS = 120_000
 // Chute : une phase de quasi-apesanteur suivie d'un choc, en moins d'une seconde.
 const FREE_FALL = 3 // m/s²
 const IMPACT = 25 // m/s²
@@ -26,12 +29,17 @@ const IMPACT = 25 // m/s²
  *
  * Le minuteur n'est volontairement pas suspendu quand l'onglet est caché :
  * c'est le fil de vie de l'explorateur (le navigateur le ralentit de lui-même).
+ *
+ * En économie (`lowPower`), le GPS n'est plus suivi en continu : une mesure
+ * ponctuelle et peu précise précède chaque envoi, espacés de 2 min.
+ * La détection de chute reste active : c'est elle qui sauve.
  */
-export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<boolean>) {
+export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<boolean>, lowPower: Ref<boolean>) {
   const { send } = useOutbox()
   const lastSentAt = shallowRef<number | null>(null)
   const gpsError = shallowRef<string | null>(null)
   const fallDetected = shallowRef<number | null>(null)
+  const saving = shallowRef(false)
 
   let watchId: number | null = null
   let timer: number | null = null
@@ -102,23 +110,51 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
     }
   }
 
+  function onPosition(p: GeolocationPosition): void {
+    previous = position
+    position = p
+    gpsError.value = null
+  }
+
+  function onGpsError(err: GeolocationPositionError): void {
+    gpsError.value = err.code === err.PERMISSION_DENIED ? 'GPS refusé' : 'GPS indisponible'
+  }
+
+  /** Économie : une mesure ponctuelle, puis l'envoi (même si elle échoue). */
+  function fixThenReport(): void {
+    const myRun = runId
+    if (!('geolocation' in navigator)) {
+      void report()
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        if (myRun !== runId) return
+        onPosition(p)
+        void report()
+      },
+      (err) => {
+        if (myRun !== runId) return
+        onGpsError(err)
+        void report()
+      },
+      { enableHighAccuracy: false, maximumAge: 60_000, timeout: 20_000 },
+    )
+  }
+
   async function start(): Promise<void> {
     stop()
     const myRun = runId
-    if ('geolocation' in navigator) {
-      watchId = navigator.geolocation.watchPosition(
-        (p) => {
-          previous = position
-          position = p
-          gpsError.value = null
-        },
-        (err) => {
-          gpsError.value = err.code === err.PERMISSION_DENIED ? 'GPS refusé' : 'GPS indisponible'
-        },
-        { enableHighAccuracy: true, maximumAge: 15_000, timeout: 30_000 },
-      )
-    } else {
+    const save = lowPower.value
+    saving.value = save
+    if (!('geolocation' in navigator)) {
       gpsError.value = 'Pas de GPS sur cet appareil'
+    } else if (!save) {
+      watchId = navigator.geolocation.watchPosition(onPosition, onGpsError, {
+        enableHighAccuracy: true,
+        maximumAge: 15_000,
+        timeout: 30_000,
+      })
     }
     try {
       const b = (await (navigator as NavigatorBattery).getBattery?.()) ?? null
@@ -137,6 +173,11 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
     }
     if (myRun !== runId) return
     window.addEventListener('devicemotion', onMotion)
+    if (save) {
+      timer = window.setInterval(fixThenReport, SAVER_SEND_MS)
+      fixThenReport()
+      return
+    }
     timer = window.setInterval(() => void report(), SEND_MS)
     // Premier envoi dès que le GPS a répondu (ou au bout de 5 s).
     initialTimer = window.setTimeout(() => {
@@ -159,7 +200,7 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
   }
 
   watch(
-    [enabled, explorerId],
+    [enabled, explorerId, lowPower],
     ([on, id]) => {
       if (on && id) void start()
       else stop()
@@ -169,5 +210,5 @@ export function useTelemetrySender(explorerId: Ref<string | null>, enabled: Ref<
 
   onUnmounted(stop)
 
-  return { lastSentAt, gpsError, fallDetected, reportNow: () => report() }
+  return { lastSentAt, gpsError, fallDetected, saving, reportNow: () => report() }
 }

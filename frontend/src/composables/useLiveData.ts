@@ -38,7 +38,7 @@ const ECO_POLL_MS = 60_000
  * - shallowRef : l'objet est remplacé en bloc, pas de Proxies profonds.
  */
 export function useLiveData<T>(url: () => string | null, options: LiveOptions) {
-  const { ecoMode } = useEcoMode()
+  const { lowPower: ecoMode } = useEcoMode()
   const data = shallowRef<T | null>(null)
   const error = shallowRef<string | null>(null)
   const connected = shallowRef(false)

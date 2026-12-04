@@ -2,7 +2,7 @@ import type { Level, Severity } from '@/api/types'
 import { formatNumber } from '@/utils/memory'
 
 export const LEVEL_LABEL: Record<Level, string> = {
-  ok: 'Normal',
+  ok: 'Tout va bien',
   attention: 'Attention',
   danger: 'Danger',
 }

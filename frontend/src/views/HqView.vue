@@ -3,9 +3,11 @@ import { computed, defineAsyncComponent, onUnmounted, shallowRef, watch } from '
 import { RouterLink } from 'vue-router'
 import { api, enc, errorMessage, isAbort } from '@/api/client'
 import type { Alert, Hazard, Mission, Overview, PendingAction, StreamEvent, Telemetry } from '@/api/types'
+import GuidedTour from '@/components/GuidedTour.vue'
 import TacticalMap from '@/components/TacticalMap.vue'
 import { useLiveData } from '@/composables/useLiveData'
 import { useVisibilityAwareInterval } from '@/composables/useMemoryGuard'
+import { useTour, type TourStep } from '@/composables/useTour'
 import {
   LEVEL_LABEL,
   SEVERITY_LABEL,
@@ -163,6 +165,40 @@ function clockSeconds(iso: string): string {
 
 const overview = computed(() => data.value)
 
+// Visite guidée : à la première ouverture du QG.
+const tour = useTour('qg', computed(() => overview.value !== null))
+const tourSteps: TourStep[] = [
+  {
+    title: 'Bienvenue au QG Star Command',
+    text: "D'ici, vous veillez sur les explorateurs partis dans le désert : où ils sont, comment ils vont, ce qui les attend. Petit tour en six étapes.",
+  },
+  {
+    target: 'counts',
+    title: "L'essentiel d'un coup d'œil",
+    text: 'Quatre chiffres. Les alertes passent en ambre, les personnes en danger en rouge. Tant que tout reste noir, tout va bien.',
+  },
+  {
+    target: 'map',
+    title: 'La carte',
+    text: "Le camp au centre, chaque explorateur à sa position, les dangers signalés autour. Touchez une ligne du tableau pour retrouver quelqu'un.",
+  },
+  {
+    target: 'alerts',
+    title: 'Les alertes',
+    text: "Les plus graves en premier. Acquittez une alerte quand quelqu'un s'en occupe, pour que les autres le sachent.",
+  },
+  {
+    target: 'ai',
+    title: "L'assistant IA",
+    text: "Une IA peut lire la situation et agir via MCP. Pour toute action sensible, elle doit vous demander un code qui s'affiche en haut de cet écran.",
+  },
+  {
+    target: 'sim',
+    title: 'Pas de terrain sous la main ?',
+    text: 'Le simulateur fait marcher un explorateur, simule une chute ou une batterie faible. Idéal pour une démonstration.',
+  },
+]
+
 const names = computed(() => {
   const m = new Map<string, string>()
   for (const e of overview.value?.explorers ?? []) m.set(e.id, e.name)
@@ -286,7 +322,7 @@ onUnmounted(() => {
           <template v-if="error"> · <span class="err-inline">mise à jour en échec</span></template>
         </p>
       </div>
-      <dl v-if="overview" class="counts">
+      <dl v-if="overview" class="counts" data-tour="counts">
         <div>
           <dt>Explorateurs</dt>
           <dd class="ro">{{ counts.explorers ?? 0 }}</dd>
@@ -304,7 +340,7 @@ onUnmounted(() => {
           <dd class="ro" :data-level="(counts.danger ?? 0) > 0 ? 'danger' : undefined">{{ counts.danger ?? 0 }}</dd>
         </div>
       </dl>
-      <button type="button" class="btn" :aria-expanded="simVisible" @click="toggleSim">
+      <button type="button" class="btn" data-tour="sim" :aria-expanded="simVisible" @click="toggleSim">
         {{ simVisible ? 'Fermer le simulateur' : 'Simulateur de terrain' }}
       </button>
     </header>
@@ -339,7 +375,7 @@ onUnmounted(() => {
     <div v-if="overview" class="layout">
       <div class="main">
         <!-- La carte : l'élément fort de l'écran -->
-        <section class="map-panel" aria-labelledby="map-title">
+        <section class="map-panel" data-tour="map" aria-labelledby="map-title">
           <div class="card-head">
             <h2 id="map-title" class="card-title">Carte tactique</h2>
             <span class="card-meta mono">{{ overview.camp.lat.toFixed(4) }} N · {{ overview.camp.lon.toFixed(4) }} E</span>
@@ -414,7 +450,7 @@ onUnmounted(() => {
 
       <!-- À traiter : ce qui demande une décision, du plus urgent au moins urgent -->
       <aside class="rail" aria-label="À traiter">
-        <section class="rail-section" aria-labelledby="alerts-title">
+        <section class="rail-section" data-tour="alerts" aria-labelledby="alerts-title">
           <h2 id="alerts-title" class="card-title">Alertes<span class="count">{{ overview.openAlerts.length }}</span></h2>
           <ul v-if="overview.openAlerts.length" class="rows">
             <li v-for="a in sortedAlerts" :key="a.id" class="alert-row" :data-severity-row="a.severity">
@@ -469,7 +505,7 @@ onUnmounted(() => {
           <p v-else class="empty-note">Aucun danger signalé</p>
         </section>
 
-        <section class="rail-section" aria-labelledby="ai-title">
+        <section class="rail-section" data-tour="ai" aria-labelledby="ai-title">
           <h2 id="ai-title" class="card-title">Assistant IA<span class="count">MCP</span></h2>
           <ul v-if="aiLog.length" class="rows">
             <li v-for="(l, i) in aiLog" :key="l.at + i">
@@ -496,6 +532,7 @@ onUnmounted(() => {
       </aside>
     </div>
   </div>
+  <GuidedTour :steps="tourSteps" :open="tour.open.value && !!overview" @close="tour.finish" />
 </template>
 
 <style scoped>

@@ -3,14 +3,17 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, shallowRef, wat
 import { RouterLink, useRoute } from 'vue-router'
 import { api, enc, errorMessage, isAbort } from '@/api/client'
 import type { Alert, Cockpit, ExplorerView } from '@/api/types'
+import GuidedTour from '@/components/GuidedTour.vue'
 import HoldButton from '@/components/HoldButton.vue'
 import MissionPanel from '@/components/MissionPanel.vue'
 import { useAlertVoice } from '@/composables/useAlertVoice'
 import { useCompass } from '@/composables/useCompass'
 import { useLiveData } from '@/composables/useLiveData'
+import { useEcoMode } from '@/composables/useMemoryGuard'
 import { useOutbox } from '@/composables/useOutbox'
 import { useSharePref, useVoicePref } from '@/composables/usePrefs'
 import { useTelemetrySender } from '@/composables/useTelemetrySender'
+import { useTour, type TourStep } from '@/composables/useTour'
 import { ACTIVITY_LABEL, LEVEL_LABEL, SEVERITY_LABEL, STATUS_LABEL, ago, clockTime, distance } from '@/utils/format'
 import { formatNumber } from '@/utils/memory'
 
@@ -86,8 +89,10 @@ const { flag: voiceOn, toggle: toggleVoice } = useVoicePref()
 const { canSpeak, test: testVoice } = useAlertVoice(computed(() => cockpit.value?.alerts))
 
 // Le téléphone rend compte au QG (position, batterie, chute), hors ligne compris.
-const { flag: shareOn, toggle: toggleShare } = useSharePref()
-const { lastSentAt, gpsError, fallDetected } = useTelemetrySender(explorerId, shareOn)
+const { flag: shareOn, toggle: toggleShare, set: setShare } = useSharePref()
+// Économie de batterie : choisie à la main, ou automatique sous 30 %.
+const { ecoMode: saverOn, toggleEcoMode: toggleSaver, lowPower, batteryLow } = useEcoMode()
+const { lastSentAt, gpsError, fallDetected, saving } = useTelemetrySender(explorerId, shareOn, lowPower)
 const { queue, online, send } = useOutbox()
 
 // Boussole : capteur du téléphone, sinon cap calculé nord en haut.
@@ -175,9 +180,48 @@ onMounted(() => {
 onUnmounted(() => pickerController?.abort())
 
 const linkLabel = computed(() => {
-  if (!online.value) return 'hors ligne'
-  return connected.value ? 'liaison temps réel' : 'liaison interrompue'
+  if (!online.value) return 'pas de réseau, vos envois attendent'
+  return connected.value ? 'le QG vous suit en direct' : 'liaison avec le QG en cours…'
 })
+
+// Visite guidée : à la première ouverture du téléphone, une fois l'écran chargé.
+const tourReady = computed(() => cockpit.value !== null)
+const tour = useTour('explorateur', tourReady)
+const tourSteps = computed<TourStep[]>(() => [
+  {
+    title: `Bonjour ${cockpit.value?.explorer.name ?? ''}`.trim(),
+    text: "Ce téléphone vous relie au QG pendant vos sorties. Voici l'essentiel en six étapes, ça prend une minute.",
+  },
+  {
+    target: 'headline',
+    title: 'Ce qui compte maintenant',
+    text: 'Ce bandeau résume votre situation en une phrase. Vert : tout va bien. Ambre : restez attentif. Rouge : agissez.',
+  },
+  {
+    target: 'sos',
+    title: 'En cas de problème, maintenez SOS',
+    text: "Gardez le doigt appuyé deux secondes, l'anneau se remplit. Le QG reçoit votre position. Sans réseau, l'appel part dès qu'il revient.",
+  },
+  {
+    target: 'camp',
+    title: 'Retrouver le camp',
+    text: 'La flèche montre le camp et la distance qui reste. Activez la boussole pour que la flèche suive le téléphone.',
+  },
+  {
+    target: 'mission',
+    title: 'Préparer une sortie',
+    text: "Cochez la check-list avant de partir. Le départ se débloque quand tout est prêt : eau, batterie, météo, vigilance.",
+  },
+  {
+    target: 'settings',
+    title: 'Laissez le QG vous suivre',
+    text: "Partagez votre position pour qu'on puisse vous retrouver. Sous 30 % de batterie, le téléphone passe seul en économie.",
+  },
+])
+
+function shareFromCamp(): void {
+  setShare(true)
+}
 
 const isoOf = (ms: number) => new Date(ms).toISOString()
 </script>
@@ -185,17 +229,17 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 <template>
   <!-- Choix de l'explorateur -->
   <section v-if="!explorerId" class="picker" aria-labelledby="picker-title">
-    <h1 id="picker-title" class="page-title">Quel explorateur ?</h1>
-    <p class="page-sub">Ouvrez cet écran sur le téléphone de l'explorateur</p>
+    <h1 id="picker-title" class="page-title">Qui êtes-vous ?</h1>
+    <p class="page-sub">Touchez votre nom. Ce téléphone s'en souviendra la prochaine fois.</p>
     <p v-if="pickerError" class="error-note">Liste indisponible : {{ pickerError }}</p>
     <p v-else-if="!explorers" class="empty-note">Chargement…</p>
-    <p v-else-if="explorers.length === 0" class="empty-note">Aucun explorateur enregistré</p>
+    <p v-else-if="explorers.length === 0" class="empty-note">Personne n'est encore inscrit. Le QG peut ajouter un explorateur.</p>
     <ul v-else class="picker-list">
       <li v-for="e in explorers" :key="e.id">
         <RouterLink :to="`/explorateur/${e.id}`" class="picker-item">
           <span>
             <span class="picker-name">{{ e.name }}</span>
-            <span class="label">{{ e.role || STATUS_LABEL[e.status] }}<template v-if="e.id === lastId"> · dernier ouvert</template></span>
+            <span class="label">{{ e.role || STATUS_LABEL[e.status] }}<template v-if="e.id === lastId"> · dernière fois sur ce téléphone</template></span>
           </span>
           <span class="level" :data-level="e.level">{{ LEVEL_LABEL[e.level] }}</span>
         </RouterLink>
@@ -216,28 +260,29 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
             {{ STATUS_LABEL[cockpit.explorer.status] }}<template v-if="cockpit.explorer.role"> · {{ cockpit.explorer.role }}</template>
             · <span :class="{ stale: !connected || !online }">{{ linkLabel }}</span>
             <template v-if="queue.length"> · {{ queue.length }} envoi{{ queue.length > 1 ? 's' : '' }} en attente</template>
+            <template v-if="lowPower"> · économie de batterie</template>
           </p>
         </div>
-        <RouterLink to="/explorateur" class="switch-link">Changer d'explorateur</RouterLink>
+        <RouterLink to="/explorateur" class="switch-link">Ce n'est pas moi</RouterLink>
       </header>
 
       <!-- Ce qu'il faut savoir tout de suite, et le geste d'urgence à côté -->
       <div class="now">
-        <section class="headline" :data-level="cockpit.level" aria-live="polite">
+        <section class="headline" data-tour="headline" :data-level="cockpit.level" aria-live="polite">
           <span class="headline-level">{{ LEVEL_LABEL[cockpit.level] }}</span>
           <p class="headline-text">{{ cockpit.headline.replace(/\.$/, '') }}</p>
-          <p v-if="error" class="error-note">Hors ligne, dernier état connu</p>
+          <p v-if="error" class="error-note">Pas de nouvelles du QG depuis un moment : voici le dernier état connu</p>
         </section>
 
-        <section class="urgent" aria-label="Urgence et vigilance">
+        <section class="urgent" data-tour="sos" aria-label="Urgence et vigilance">
           <HoldButton label="SOS" :disabled="sosState === 'sending'" @complete="sendSos" />
           <div class="urgent-side">
             <p v-if="sosState === 'sent' && sosSentAt" class="sos-note">SOS reçu par le QG à {{ clockTime(sosSentAt) }}</p>
             <p v-else-if="sosState === 'queued'" class="sos-note queued">Pas de réseau : SOS gardé, renvoyé dès que la liaison revient</p>
             <p v-else-if="sosState === 'sending'" class="sos-note">Envoi du SOS…</p>
-            <p v-else class="sos-note">Maintenez 2 s pour alerter le QG avec votre position</p>
+            <p v-else class="sos-note">Un problème ? Maintenez 2 s, le QG reçoit votre position</p>
             <p v-if="sosError" class="error-note">SOS refusé : {{ sosError }}</p>
-            <button type="button" class="btn" @click="openVigilance">Test de vigilance</button>
+            <button type="button" class="btn" @click="openVigilance">Faire le test de vigilance</button>
           </div>
         </section>
       </div>
@@ -261,7 +306,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
               <p class="row-text">{{ a.message }}</p>
             </li>
           </ul>
-          <p v-else class="empty-note">Rien à signaler</p>
+          <p v-else class="empty-note">Rien à signaler, bonne route</p>
 
           <template v-if="cockpit.nearbyHazards.length">
             <h3 class="sub-title">Dangers à moins de 3 km</h3>
@@ -279,10 +324,10 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
         </section>
 
         <!-- Retour au camp : le grand cadran -->
-        <section class="card camp" aria-labelledby="camp-title">
+        <section class="card camp" data-tour="camp" aria-labelledby="camp-title">
           <div class="card-head">
             <h2 id="camp-title" class="card-title">Retour au camp</h2>
-            <span class="card-meta">{{ heading !== null ? 'Boussole du téléphone' : 'Nord en haut' }}</span>
+            <span class="card-meta">{{ heading !== null ? 'La flèche suit le téléphone' : 'Nord en haut' }}</span>
           </div>
           <div v-if="cockpit.camp.distanceM !== undefined" class="camp-body">
             <svg class="dial" viewBox="0 0 240 240" role="img" :aria-label="`Camp à ${cockpit.camp.bearingDeg} degrés, ${cockpit.camp.direction}`">
@@ -324,15 +369,21 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
                 </div>
               </div>
               <button v-if="compassState === 'off'" type="button" class="btn" @click="compass.enable">Activer la boussole</button>
-              <p v-else-if="compassState === 'denied'" class="empty-note">Capteur refusé, cap calculé</p>
-              <p v-else-if="compassState === 'on' && heading === null" class="empty-note">En attente du magnétomètre…</p>
+              <p v-else-if="compassState === 'denied'" class="empty-note">Boussole refusée : la flèche reste nord en haut</p>
+              <p v-else-if="compassState === 'on' && heading === null" class="empty-note">Tournez un peu le téléphone…</p>
+              <button v-else-if="compassState === 'on'" type="button" class="link-btn" @click="compass.disable">Couper la boussole (économise la batterie)</button>
             </div>
           </div>
-          <p v-else class="empty-note">Position inconnue : activez « Partager ma position » en bas de l'écran</p>
+          <div v-else class="camp-empty">
+            <p class="empty-note">Le QG ne sait pas encore où vous êtes, la flèche ne peut pas vous guider.</p>
+            <button v-if="!shareOn" type="button" class="btn primary" @click="shareFromCamp">Partager ma position</button>
+            <p v-else class="empty-note">{{ gpsError ?? 'Recherche du GPS…' }}</p>
+          </div>
         </section>
 
         <MissionPanel
           class="mission"
+          data-tour="mission"
           :explorer-id="cockpit.explorer.id"
           :active="cockpit.mission ?? null"
           :refresh-key="refreshKey"
@@ -342,8 +393,8 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
         <!-- Constantes et météo -->
         <section class="card status" aria-labelledby="vitals-title">
           <div class="card-head">
-            <h2 id="vitals-title" class="card-title">État</h2>
-            <span class="card-meta">{{ cockpit.explorer.lastSeenAt ? `Signal ${ago(cockpit.explorer.lastSeenAt)}` : 'Aucun signal reçu' }}</span>
+            <h2 id="vitals-title" class="card-title">Vous et la météo</h2>
+            <span class="card-meta">{{ cockpit.explorer.lastSeenAt ? `Dernier signal ${ago(cockpit.explorer.lastSeenAt)}` : 'Aucun signal reçu' }}</span>
           </div>
           <dl class="vitals">
             <div>
@@ -401,16 +452,16 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
       </div>
 
       <!-- Réglages : utiles, mais jamais au même niveau que l'urgence -->
-      <section class="settings" aria-labelledby="phone-title">
-        <h2 id="phone-title" class="settings-title">Réglages du téléphone<span class="sub-meta">{{ online ? 'réseau présent' : 'sans réseau' }}</span></h2>
+      <section class="settings" data-tour="settings" aria-labelledby="phone-title">
+        <h2 id="phone-title" class="settings-title">Ce téléphone<span class="sub-meta">{{ online ? 'réseau présent' : 'sans réseau' }}</span></h2>
         <div class="toggles">
           <button type="button" class="toggle-row" role="switch" :aria-checked="shareOn" @click="toggleShare">
             <span>
               <span class="toggle-label">Partager ma position</span>
               <span class="label">
-                <template v-if="!shareOn">GPS, batterie et détection de chute, toutes les 30 s</template>
+                <template v-if="!shareOn">Le QG voit où vous êtes et est prévenu si vous chutez</template>
                 <template v-else-if="gpsError">{{ gpsError }}</template>
-                <template v-else-if="lastSentAt">Dernier envoi {{ ago(isoOf(lastSentAt)) }}</template>
+                <template v-else-if="lastSentAt">Envoyée {{ ago(isoOf(lastSentAt)) }}, puis toutes les {{ saving ? '2 min' : '30 s' }}</template>
                 <template v-else>Recherche du GPS…</template>
               </span>
             </span>
@@ -423,12 +474,24 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
             </span>
             <span class="switch" :data-on="voiceOn" aria-hidden="true"><span class="knob" /></span>
           </button>
+          <button type="button" class="toggle-row" role="switch" :aria-checked="lowPower" :disabled="batteryLow && !saverOn" @click="toggleSaver">
+            <span>
+              <span class="toggle-label">Économiser la batterie</span>
+              <span class="label">
+                <template v-if="batteryLow && !saverOn">Activée d'office : batterie sous 30 %</template>
+                <template v-else>Position toutes les 2 min au lieu de 30 s, sans animation. S'active seule sous 30 %</template>
+              </span>
+            </span>
+            <span class="switch" :data-on="lowPower" aria-hidden="true"><span class="knob" /></span>
+          </button>
         </div>
-        <p v-if="fallDetected" class="sos-note queued">Chute détectée à {{ clockTime(isoOf(fallDetected)) }}, le QG est prévenu</p>
+        <p v-if="fallDetected" class="sos-note queued">Chute détectée à {{ clockTime(isoOf(fallDetected)) }}. Le QG est prévenu. Si tout va bien, faites le test de vigilance pour le rassurer.</p>
         <button v-if="canSpeak && voiceOn" type="button" class="btn" @click="testVoice">Essayer la voix</button>
       </section>
     </template>
   </div>
+
+  <GuidedTour :steps="tourSteps" :open="tour.open.value && !!cockpit" @close="tour.finish" />
 </template>
 
 <style scoped>
@@ -682,6 +745,29 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
   min-width: 0;
 }
 
+.camp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.link-btn {
+  appearance: none;
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 .pair {
   display: flex;
   flex-wrap: wrap;
@@ -840,7 +926,7 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
 
 .toggles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 32px;
   margin-bottom: 12px;
 }
@@ -960,13 +1046,5 @@ const isoOf = (ms: number) => new Date(ms).toISOString()
     align-self: center;
   }
 
-  .switch-link {
-    font-size: 0;
-  }
-
-  .switch-link::after {
-    content: 'Changer';
-    font-size: 14px;
-  }
 }
 </style>

@@ -74,8 +74,22 @@ export function useCompass() {
     if (state.value === 'on') state.value = 'off'
   }
 
+  // Onglet caché : le capteur est coupé (il tourne à 60 Hz), puis rallumé au retour.
+  let resumeOnShow = false
+  function onVisibility(): void {
+    if (document.hidden) {
+      resumeOnShow = state.value === 'on'
+      if (resumeOnShow) disable()
+    } else if (resumeOnShow) {
+      resumeOnShow = false
+      void enable()
+    }
+  }
+  document.addEventListener('visibilitychange', onVisibility)
+
   onUnmounted(() => {
     mounted = false
+    document.removeEventListener('visibilitychange', onVisibility)
     disable()
   })
 
